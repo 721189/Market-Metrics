@@ -276,19 +276,20 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     const now = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
     const date = now.slice(0, 8);
     const headers: Record<string, string> = {
-      host: url.host,
       'x-amz-content-sha256': payloadHash,
       'x-amz-date': now,
     };
     if (contentType) headers['content-type'] = contentType;
 
-    const canonicalHeaderNames = Object.keys(headers).map((name) => name.toLowerCase()).sort();
-    const canonicalHeaders = canonicalHeaderNames.map((name) => name + ':' + headers[name].trim() + '\n').join('');
+    const canonicalHeaderNames = ['host', ...Object.keys(headers).sort()];
+    const canonicalHeaders = 'host:' + url.host + '\\n'
+      + canonicalHeaderNames.slice(1).map((name) => name + ':' + headers[name].trim() + '\\n').join('');
     const signedHeaders = canonicalHeaderNames.join(';');
     const canonicalQuery = [...url.searchParams.entries()]
       .sort(([a, av], [b, bv]) => a.localeCompare(b) || av.localeCompare(bv))
-      .map(([name, value]) => encodeURIComponent(name) + '=' + encodeURIComponent(value))
+      .map(([name, value]) => encodeURIComponent(name) + '=' + encodeURIComponent(value).replace(/[!'()*]/g, (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase()))
       .join('&');
+    url.search = canonicalQuery ? '?' + canonicalQuery : '';
     const canonicalRequest = [method, url.pathname, canonicalQuery, canonicalHeaders, signedHeaders, payloadHash].join('\n');
     const scope = date + '/' + this.region + '/s3/aws4_request';
     const stringToSign = ['AWS4-HMAC-SHA256', now, scope, sha256(canonicalRequest)].join('\n');
