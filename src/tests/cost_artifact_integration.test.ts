@@ -81,9 +81,9 @@ async function runCostGovernorTests(): Promise<{ passed: boolean; message: strin
       b2Stored = Buffer.from((init?.body || new Uint8Array()) as ArrayBuffer);
       return new Response(null, { status: 200 });
     }
-    if (method === 'GET' && requestUrl.includes('list-type=2')) {
+    if (method === 'GET' && requestUrl.includes('versions=')) {
       return new Response(
-        '<ListBucketResult><Contents><Key>artifacts/job-b2/src-1/raw</Key></Contents><Contents><Key>artifacts/job-b2/src-1/normalized</Key></Contents></ListBucketResult>',
+        '<ListVersionsResult><Version><Key>artifacts/job-b2/src-1/raw</Key><VersionId>version-raw-1</VersionId></Version><DeleteMarker><Key>artifacts/job-b2/src-1/normalized</Key><VersionId>version-normalized-1</VersionId></DeleteMarker><IsTruncated>false</IsTruncated></ListVersionsResult>',
         { status: 200 },
       );
     }
@@ -111,8 +111,8 @@ async function runCostGovernorTests(): Promise<{ passed: boolean; message: strin
   if (b2Requests.some((request) => !request.authorization.startsWith('AWS4-HMAC-SHA256 '))) {
     return { passed: false, message: 'Backblaze requests must be signed with AWS Signature Version 4' };
   }
-  if (!b2Requests.some((request) => request.method === 'DELETE' && request.url.includes('artifacts/job-b2/src-1/raw'))) {
-    return { passed: false, message: 'Backblaze job cleanup should delete listed artifacts' };
+  if (!b2Requests.some((request) => request.method === 'DELETE' && request.url.includes('artifacts/job-b2/src-1/raw') && request.url.includes('versionId=version-raw-1'))) {
+    return { passed: false, message: 'Backblaze job cleanup should permanently delete every listed object version' };
   }
 
   // --- RetrievalArtifact shape ---
