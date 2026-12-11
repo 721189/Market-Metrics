@@ -65,6 +65,64 @@ async function runCostGovernorTests(): Promise<{ passed: boolean; message: strin
     return { passed: false, message: 'delete should remove the raw artifact' };
   }
 
+  // --- Backblaze B2 S3-compatible adapter (mocked transport) ---
+  const b2Requests: Array<{ url: string; method: string; authorization: string }> = [];
+  let b2Stored = Buffer.from('b2 artifact payload');
+  const b2Fetch: typeof fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const requestUrl = String(input);
+    const method = init?.method || 'GET';
+    const headers = new Headers(init?.headers);
+    b2Requests.push({
+      url: requestUrl,
+      method,
+      authorization: headers.get('authorization') || '',
+    });
+    if (method === 'PUT') {
+      b2Stored = Buffer.from((init?.body || new Uint8Array()) as ArrayBuffer);
+      return new Response(null, { status: 200 });
+    }
+    if (method === 'GET' && requestUrl.includes('list-type=2')) {
+      return new Response(
+        '<ListBucketResult><Contents><Key>artifacts/job-b2/src-1/raw</Key></Contents><Contents><Key>artifacts/job-b2/src-1/normalized</Key></Contents><IsTruncated>false</IsTruncated></ListBucketResult>',
+        { status: 200 },
+      );
+    }
+    if (method === 'GET') return new Response(b2Stored, { status: 200 });
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    return new Response('unexpected request', { status: 400 });
+  };
+  const b2 = new (await import('../server/artifacts.js')).BackblazeArtifactStorage({
+    endpoint: 'https://s3.ca-east-006.backblazeb2.com',
+    bucket: 'market-metrics-artifacts-721189',
+    region: 'ca-east-006',
+    keyId: 'test-key-id',
+    applicationKey: 'test-application-secret',
+    fetchImpl: b2Fetch,
+  });
+  const b2Ref = await b2.putRaw('src-1', 'job-b2', 'https://example.test', 'text/plain', Buffer.from('b2 artifact payload'));
+  if (b2Ref !== artifactRef('src-1', 'job-b2', 'raw')) {
+    return { passed: false, message: 'Backblaze upload should preserve the existing artifact reference format' };
+  }
+  const b2Read = await b2.getRaw(b2Ref);
+  if (!b2Read || b2Read.toString() !== 'b2 artifact payload') {
+    return { passed: false, message: 'Backblaze download should return the uploaded bytes' };
+  }
+  await b2.delete('src-1', 'job-b2');
+  await b2.deleteJob('job-b2');
+  if (b2Requests.some((request) => !request.authorization.startsWith('AWS4-HMAC-SHA256 '))) {
+    return { passed: false, message: 'Backblaze requests must be signed with AWS Signature Version 4' };
+  }
+  const deleteRequests = b2Requests.filter((request) => request.method === 'DELETE');
+  if (deleteRequests.length !== 4 ||
+      deleteRequests.some((request) => request.url.includes('versionId=')) ||
+      !deleteRequests.some((request) => request.url.includes('artifacts/job-b2/src-1/raw')) ||
+      !deleteRequests.some((request) => request.url.includes('artifacts/job-b2/src-1/normalized'))) {
+    return { passed: false, message: 'Backblaze cleanup must delete raw and normalized objects by key without requiring version-delete permissions' };
+  }
+  if (!b2Requests.some((request) => request.method === 'GET' && request.url.includes('list-type=2') && request.url.includes('prefix=artifacts%2Fjob-b2%2F'))) {
+    return { passed: false, message: 'Backblaze job cleanup must list objects by job prefix before deleting them' };
+  }
+
   // --- RetrievalArtifact shape ---
   const artifact: RetrievalArtifact = {
     source_id: 'src-1',

@@ -46,7 +46,7 @@ import { RealDocumentFetcher, sanitizeFetchFailureReason } from './fetcher.js';
 import { RealClaimVerifier, NumericNormalizer } from './claim_engine.js';
 import { canTransition, cancellationRegistry, TERMINAL_JOB_STATUSES } from './job_state.js';
 import { CitationGraphValidator } from './citation_graph.js';
-import { InMemoryArtifactStorage, FirestoreArtifactStorage, artifactRef, RetrievalArtifact } from './artifacts.js';
+import { InMemoryArtifactStorage, createArtifactStorage, artifactRef, RetrievalArtifact } from './artifacts.js';
 import { CostGovernor } from './cost_governor.js';
 import { logger } from './logger.js';
 import { resolveEnvironmentName } from './environment.js';
@@ -354,11 +354,11 @@ export class ResearchPipelineManager {
     // (or after) its documents are removed.
     cancellationRegistry.abort(jobId, 'USER_CANCEL');
 
-    // Artifacts live in Firebase Storage under artifacts/{job_id}/..., not in
+    // Artifacts live in the configured object store under artifacts/{job_id}/..., not in
     // Firestore. Delete the full prefix before removing the report that tracks
     // source metadata, so failures remain retryable and do not orphan objects.
     if (resolveEnvironmentName() === 'production') {
-      await new FirestoreArtifactStorage().deleteJob(jobId);
+      await createArtifactStorage().deleteJob(jobId);
     }
 
     await DatabaseRepository.deleteJob(jobId, userId);
@@ -452,7 +452,7 @@ export class ResearchPipelineManager {
     const costGovernor = new CostGovernor({ userId });
     let artifactStorage: import('./artifacts.js').ArtifactStorage;
     try {
-      artifactStorage = new FirestoreArtifactStorage();
+      artifactStorage = createArtifactStorage();
     } catch (error) {
       if (resolveEnvironmentName() === 'production') {
         logger.error('pipeline.artifact_storage_unavailable', 'Production artifact storage is unavailable; refusing ephemeral fallback', {

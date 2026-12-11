@@ -62,7 +62,6 @@ export const APPLET_DEV_PROJECT_ID = 'gen-lang-client-0526957989';
 const REQUIRED_FIELDS: Array<keyof EnvironmentConfig> = [
   'projectId',
   'firestoreDatabaseId',
-  'storageBucket',
   'authDomain',
 ];
 
@@ -133,13 +132,29 @@ export function loadEnvironmentConfig(
  * callers and tests can inspect them; `validateEnvironmentOrThrow` converts a
  * non-empty list into a hard boot failure.
  */
-export function findEnvironmentViolations(cfg: EnvironmentConfig): string[] {
+export function findEnvironmentViolations(cfg: EnvironmentConfig, env: NodeJS.ProcessEnv = process.env): string[] {
   const violations: string[] = [];
 
   for (const field of REQUIRED_FIELDS) {
     if (!String(cfg[field] || '').trim()) {
       violations.push(`[${cfg.name}] missing required resource identifier: ${field}`);
     }
+  }
+
+  const artifactProvider = (env.ARTIFACT_STORAGE_PROVIDER || 'firebase').trim().toLowerCase();
+  const knownArtifactProviders = ['firebase', 'firebase-storage', 'backblaze', 'backblaze-b2', 'b2'];
+  if (!knownArtifactProviders.includes(artifactProvider)) {
+    violations.push('[' + cfg.name + '] unsupported ARTIFACT_STORAGE_PROVIDER ' + artifactProvider + '.');
+  } else if (cfg.name === 'production' || cfg.name === 'staging') {
+    if (['backblaze', 'backblaze-b2', 'b2'].includes(artifactProvider)) {
+      for (const key of ['B2_ENDPOINT', 'B2_BUCKET_NAME', 'B2_REGION', 'B2_KEY_ID', 'B2_APPLICATION_KEY']) {
+        if (!String(env[key] || '').trim()) violations.push('[' + cfg.name + '] missing required Backblaze artifact storage setting: ' + key);
+      }
+    } else if (!String(cfg.storageBucket || '').trim()) {
+      violations.push('[' + cfg.name + '] missing required resource identifier: storageBucket');
+    }
+  } else if (!['backblaze', 'backblaze-b2', 'b2'].includes(artifactProvider) && !String(cfg.storageBucket || '').trim()) {
+    violations.push('[' + cfg.name + '] missing required resource identifier: storageBucket');
   }
 
   // Production and staging must never reuse the AI Studio applet project.
@@ -151,7 +166,7 @@ export function findEnvironmentViolations(cfg: EnvironmentConfig): string[] {
   }
 
   // A non-production environment must never point at production resources.
-  const productionProjectId = (process.env.PRODUCTION_PROJECT_ID || '').trim();
+  const productionProjectId = (env.PRODUCTION_PROJECT_ID || '').trim();
   if (cfg.name !== 'production' && productionProjectId && cfg.projectId === productionProjectId) {
     violations.push(
       `[${cfg.name}] must not bind the production project '${productionProjectId}'. `
@@ -183,7 +198,7 @@ export function validateEnvironmentOrThrow(
   env: NodeJS.ProcessEnv = process.env,
 ): EnvironmentConfig {
   const cfg = loadEnvironmentConfig(env);
-  const violations = findEnvironmentViolations(cfg);
+  const violations = findEnvironmentViolations(cfg, env);
   if (violations.length > 0) {
     throw new EnvironmentIsolationError(
       `Environment isolation check failed for '${cfg.name}':\n  - ${violations.join('\n  - ')}`,
