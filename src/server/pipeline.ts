@@ -73,6 +73,13 @@ export const PIPELINE_TIMEOUT_MS = 30 * 60 * 1000;
  * whether failure occurred during HTTP retrieval, cost checks, or artifact
  * persistence even when structured log fields are unavailable.
  */
+/** Artifact persistence failures are infrastructure failures, not source HTTP failures. */
+export function isArtifactPersistencePhase(phase: string): boolean {
+  return phase === 'artifact_raw_write' ||
+    phase === 'artifact_normalized_write' ||
+    phase === 'artifact_metadata';
+}
+
 export function formatPipelineFetchFailure(error: unknown, phase: string): string {
   const err = error as (Error & { code?: unknown }) | null;
   const safeMessage = sanitizeFetchFailureReason(error);
@@ -670,6 +677,22 @@ export class ResearchPipelineManager {
       } catch (err: any) {
         // Cancellation ends the research run; it is not a failed source retrieval.
         if (isCancelled(job, signal)) return;
+
+        // A successful HTTP retrieval followed by failed durable storage is not
+        // a source-fetch failure. Retrying every discovered URL would repeat the
+        // same infrastructure failure and incorrectly report all sources as
+        // FETCH_FAILED. Abort FETCHING immediately and preserve the real phase.
+        if (isArtifactPersistencePhase(fetchPhase)) {
+          const failureDetail = formatPipelineFetchFailure(err, fetchPhase);
+          logger.error('pipeline.artifact_persistence_failed',
+            'Research halted because durable artifact persistence failed: ' + failureDetail, {
+              job_id: job.id,
+              phase: fetchPhase,
+              error_code: (err as any)?.code || (err as any)?.name || 'UNKNOWN',
+            });
+          throw new Error('Artifact persistence failed during FETCHING (' + failureDetail + '). Verify the configured object-storage credentials, endpoint, region, and bucket permissions.');
+        }
+
         // Truthful failure accounting: the source is explicitly FETCH_FAILED,
         // excluded from analysis, and surfaced to the user — never silently dropped.
         src.fetch_status = 'FETCH_FAILED';
