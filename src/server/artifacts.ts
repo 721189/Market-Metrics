@@ -12,6 +12,7 @@
 
 import { adminDb } from '../lib/firebase-admin.js';
 import { getStorageInstance, getStorageBucket } from '../lib/firebase-admin.js';
+import { createHash, createHmac } from 'node:crypto';
 export interface RetrievalArtifact {
   source_id: string;
   job_id: string;
@@ -118,23 +119,14 @@ export function artifactRef(source_id: string, job_id: string, kind: 'raw' | 'no
 
 
 // ---------------------------------------------------------------------------
-// Firestore / Firebase Storage-backed artifact store (production)
-// ---------------------------------------------------------------------------
-// Stores raw bytes and normalized text in Firebase Cloud Storage.
-// Falls back to InMemoryArtifactStorage when STORAGE_BUCKET is not configured.
+// Firebase and Backblaze B2 artifact stores (production)
 // ---------------------------------------------------------------------------
 
 export class FirestoreArtifactStorage implements ArtifactStorage {
-  readonly kind = 'firestore';
+  readonly kind = 'firebase-storage';
 
   constructor() {
     getStorageBucket();
-    if (!getStorageBucket()) {
-      throw new Error(
-        '[FirestoreArtifactStorage] STORAGE_BUCKET is not configured for this environment. ' +
-          'Set STORAGE_BUCKET (or FIREBASE_STORAGE_BUCKET) or run with InMemoryArtifactStorage.',
-      );
-    }
   }
 
   async putBlob(storageRef: string, contentType: string, bytes: Buffer): Promise<void> {
@@ -160,7 +152,7 @@ export class FirestoreArtifactStorage implements ArtifactStorage {
 
   async putNormalizedText(source_id: string, job_id: string, text: string): Promise<string> {
     const ref = artifactRef(source_id, job_id, 'normalized');
-    await this.putBlob(ref, 'text/plain', Buffer.from(text, 'utf8'));
+    await this.putBlob(ref, 'text/plain; charset=utf-8', Buffer.from(text, 'utf8'));
     return ref;
   }
 
@@ -168,38 +160,36 @@ export class FirestoreArtifactStorage implements ArtifactStorage {
     try {
       const bucket = getStorageInstance();
       const file = bucket.file(storageRef);
-      const [exists] = await file.getMetadata();
+      const [exists] = await file.exists();
       if (!exists) return null;
       const [data] = await file.download();
       return Buffer.from(data);
-    } catch {
-      return null;
+    } catch (error) {
+      if ((error as { code?: number })?.code === 404) return null;
+      throw error;
     }
   }
 
   async getNormalizedText(storageRef: string): Promise<string | null> {
     const raw = await this.getRaw(storageRef);
-    if (!raw) return null;
-    return raw.toString('utf8');
+    return raw === null ? null : raw.toString('utf8');
   }
 
   async delete(source_id: string, job_id: string): Promise<void> {
-    try {
-      const bucket = getStorageInstance();
-      const rawRef = artifactRef(source_id, job_id, 'raw');
-      const normRef = artifactRef(source_id, job_id, 'normalized');
-      await Promise.all([
-        bucket.file(rawRef).delete().catch(() => {}),
-        bucket.file(normRef).delete().catch(() => {}),
-      ]);
-    } catch {
-      // Best-effort per-source cleanup.
-    }
+    const bucket = getStorageInstance();
+    const refs = [artifactRef(source_id, job_id, 'raw'), artifactRef(source_id, job_id, 'normalized')];
+    await Promise.all(refs.map(async (ref) => {
+      try {
+        await bucket.file(ref).delete();
+      } catch (error) {
+        if ((error as { code?: number })?.code !== 404) throw error;
+      }
+    }));
   }
 
   async deleteJob(job_id: string): Promise<void> {
     const bucket = getStorageInstance();
-    const [files] = await bucket.getFiles({ prefix: `artifacts/${job_id}/` });
+    const [files] = await bucket.getFiles({ prefix: 'artifacts/' + job_id + '/' });
     await Promise.all(files.map(async (file) => {
       try {
         await file.delete();
@@ -208,6 +198,183 @@ export class FirestoreArtifactStorage implements ArtifactStorage {
       }
     }));
   }
+}
+
+type FetchLike = typeof fetch;
+
+function sha256(value: Buffer | string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function hmac(key: Buffer | string, value: string): Buffer {
+  return createHmac('sha256', key).update(value).digest();
+}
+
+function encodeObjectKey(key: string): string {
+  return key.split('/').map((part) => encodeURIComponent(part)).join('/');
+}
+
+function decodeXml(value: string): string {
+  return value
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_match, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#([0-9]+);/g, (_match, dec) => String.fromCodePoint(parseInt(dec, 10)));
+}
+
+/**
+ * S3-compatible Backblaze B2 artifact store using AWS Signature Version 4.
+ * Uses Node's built-in crypto/fetch APIs and requires no additional dependency.
+ */
+export class BackblazeArtifactStorage implements ArtifactStorage {
+  readonly kind = 'backblaze-b2';
+  private readonly endpoint: URL;
+  private readonly bucket: string;
+  private readonly region: string;
+  private readonly keyId: string;
+  private readonly applicationKey: string;
+  private readonly fetchImpl: FetchLike;
+
+  constructor(options: {
+    endpoint?: string;
+    bucket?: string;
+    region?: string;
+    keyId?: string;
+    applicationKey?: string;
+    fetchImpl?: FetchLike;
+  } = {}) {
+    const endpoint = (options.endpoint || process.env.B2_ENDPOINT || '').trim();
+    this.bucket = (options.bucket || process.env.B2_BUCKET_NAME || '').trim();
+    this.region = (options.region || process.env.B2_REGION || '').trim();
+    this.keyId = (options.keyId || process.env.B2_KEY_ID || '').trim();
+    this.applicationKey = (options.applicationKey || process.env.B2_APPLICATION_KEY || '').trim();
+    this.fetchImpl = options.fetchImpl || fetch;
+
+    if (!endpoint || !this.bucket || !this.region || !this.keyId || !this.applicationKey) {
+      throw new Error('Backblaze B2 storage requires B2_ENDPOINT, B2_BUCKET_NAME, B2_REGION, B2_KEY_ID and B2_APPLICATION_KEY.');
+    }
+    this.endpoint = new URL(endpoint.startsWith('http') ? endpoint : 'https://' + endpoint);
+    if (this.endpoint.protocol !== 'https:') throw new Error('Backblaze B2 endpoint must use HTTPS.');
+    if (this.endpoint.pathname !== '/' && this.endpoint.pathname !== '') {
+      throw new Error('Backblaze B2 endpoint must be an origin without a path.');
+    }
+  }
+
+  private async request(method: string, key?: string, query?: Record<string, string>, body?: Buffer, contentType?: string): Promise<Response> {
+    const url = new URL(this.endpoint.toString());
+    url.pathname = '/' + encodeURIComponent(this.bucket) + (key ? '/' + encodeObjectKey(key) : '');
+    if (query) {
+      for (const [name, value] of Object.entries(query).sort(([a], [b]) => a.localeCompare(b))) {
+        url.searchParams.set(name, value);
+      }
+    }
+
+    const payloadHash = sha256(body || Buffer.alloc(0));
+    const now = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const date = now.slice(0, 8);
+    const headers: Record<string, string> = {
+      host: url.host,
+      'x-amz-content-sha256': payloadHash,
+      'x-amz-date': now,
+    };
+    if (contentType) headers['content-type'] = contentType;
+
+    const canonicalHeaderNames = Object.keys(headers).map((name) => name.toLowerCase()).sort();
+    const canonicalHeaders = canonicalHeaderNames.map((name) => name + ':' + headers[name].trim() + '\n').join('');
+    const signedHeaders = canonicalHeaderNames.join(';');
+    const canonicalQuery = [...url.searchParams.entries()]
+      .sort(([a, av], [b, bv]) => a.localeCompare(b) || av.localeCompare(bv))
+      .map(([name, value]) => encodeURIComponent(name) + '=' + encodeURIComponent(value))
+      .join('&');
+    const canonicalRequest = [method, url.pathname, canonicalQuery, canonicalHeaders, signedHeaders, payloadHash].join('\n');
+    const scope = date + '/' + this.region + '/s3/aws4_request';
+    const stringToSign = ['AWS4-HMAC-SHA256', now, scope, sha256(canonicalRequest)].join('\n');
+    const dateKey = hmac('AWS4' + this.applicationKey, date);
+    const regionKey = hmac(dateKey, this.region);
+    const serviceKey = hmac(regionKey, 's3');
+    const signingKey = hmac(serviceKey, 'aws4_request');
+    const signature = createHmac('sha256', signingKey).update(stringToSign).digest('hex');
+    headers.authorization = 'AWS4-HMAC-SHA256 Credential=' + this.keyId + '/' + scope
+      + ', SignedHeaders=' + signedHeaders + ', Signature=' + signature;
+
+    return this.fetchImpl(url, {
+      method,
+      headers,
+      body: body ? body as unknown as BodyInit : undefined,
+    });
+  }
+
+  private async ensureSuccess(response: Response, operation: string, allowMissing = false): Promise<boolean> {
+    if (allowMissing && response.status === 404) return false;
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 500);
+      throw new Error('Backblaze B2 ' + operation + ' failed (' + response.status + '): ' + detail);
+    }
+    return true;
+  }
+
+  async putRaw(source_id: string, job_id: string, url: string, contentType: string, bytes: Buffer): Promise<string> {
+    const ref = artifactRef(source_id, job_id, 'raw');
+    const response = await this.request('PUT', ref, undefined, bytes, contentType || 'application/octet-stream');
+    await this.ensureSuccess(response, 'upload');
+    return ref;
+  }
+
+  async putNormalizedText(source_id: string, job_id: string, text: string): Promise<string> {
+    const ref = artifactRef(source_id, job_id, 'normalized');
+    const response = await this.request('PUT', ref, undefined, Buffer.from(text, 'utf8'), 'text/plain; charset=utf-8');
+    await this.ensureSuccess(response, 'normalized-text upload');
+    return ref;
+  }
+
+  async getRaw(storageRef: string): Promise<Buffer | null> {
+    const response = await this.request('GET', storageRef);
+    if (!(await this.ensureSuccess(response, 'download', true))) return null;
+    return Buffer.from(await response.arrayBuffer());
+  }
+
+  async getNormalizedText(storageRef: string): Promise<string | null> {
+    const raw = await this.getRaw(storageRef);
+    return raw === null ? null : raw.toString('utf8');
+  }
+
+  async delete(source_id: string, job_id: string): Promise<void> {
+    const refs = [artifactRef(source_id, job_id, 'raw'), artifactRef(source_id, job_id, 'normalized')];
+    await Promise.all(refs.map(async (ref) => {
+      const response = await this.request('DELETE', ref);
+      await this.ensureSuccess(response, 'delete', true);
+    }));
+  }
+
+  async deleteJob(job_id: string): Promise<void> {
+    let continuationToken: string | undefined;
+    const prefix = 'artifacts/' + job_id + '/';
+    do {
+      const query: Record<string, string> = { 'list-type': '2', prefix };
+      if (continuationToken) query['continuation-token'] = continuationToken;
+      const response = await this.request('GET', undefined, query);
+      await this.ensureSuccess(response, 'list job artifacts');
+      const xml = await response.text();
+      const keys = [...xml.matchAll(/<Key>([\s\S]*?)<\/Key>/g)].map((match) => decodeXml(match[1]));
+      for (const key of keys) {
+        const deleted = await this.request('DELETE', key);
+        await this.ensureSuccess(deleted, 'delete job artifact', true);
+      }
+      const tokenMatch = xml.match(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/);
+      continuationToken = tokenMatch ? decodeXml(tokenMatch[1]) : undefined;
+    } while (continuationToken);
+  }
+}
+
+/** Select the configured durable production artifact backend. */
+export function createArtifactStorage(): ArtifactStorage {
+  const provider = (process.env.ARTIFACT_STORAGE_PROVIDER || 'firebase').trim().toLowerCase();
+  if (['backblaze', 'backblaze-b2', 'b2'].includes(provider)) return new BackblazeArtifactStorage();
+  if (['firebase', 'firebase-storage'].includes(provider)) return new FirestoreArtifactStorage();
+  throw new Error("Unsupported ARTIFACT_STORAGE_PROVIDER '" + provider + "'.");
 }
 
 export function parseArtifactRef(ref: string): { job_id: string; source_id: string; kind: string } | null {
