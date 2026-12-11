@@ -142,7 +142,10 @@ export function findEnvironmentViolations(cfg: EnvironmentConfig, env: NodeJS.Pr
   }
 
   const artifactProvider = (env.ARTIFACT_STORAGE_PROVIDER || 'firebase').trim().toLowerCase();
-  if (cfg.name === 'production' || cfg.name === 'staging') {
+  const knownArtifactProviders = ['firebase', 'firebase-storage', 'backblaze', 'backblaze-b2', 'b2'];
+  if (!knownArtifactProviders.includes(artifactProvider)) {
+    violations.push('[' + cfg.name + '] unsupported ARTIFACT_STORAGE_PROVIDER ' + artifactProvider + '.');
+  } else if (cfg.name === 'production' || cfg.name === 'staging') {
     if (['backblaze', 'backblaze-b2', 'b2'].includes(artifactProvider)) {
       for (const key of ['B2_ENDPOINT', 'B2_BUCKET_NAME', 'B2_REGION', 'B2_KEY_ID', 'B2_APPLICATION_KEY']) {
         if (!String(env[key] || '').trim()) violations.push('[' + cfg.name + '] missing required Backblaze artifact storage setting: ' + key);
@@ -150,9 +153,7 @@ export function findEnvironmentViolations(cfg: EnvironmentConfig, env: NodeJS.Pr
     } else if (!String(cfg.storageBucket || '').trim()) {
       violations.push('[' + cfg.name + '] missing required resource identifier: storageBucket');
     }
-  } else if (!['firebase', 'firebase-storage'].includes(artifactProvider)) {
-    violations.push('[' + cfg.name + '] unsupported ARTIFACT_STORAGE_PROVIDER ' + artifactProvider + '.');
-  } else if (!String(cfg.storageBucket || '').trim()) {
+  } else if (!['backblaze', 'backblaze-b2', 'b2'].includes(artifactProvider) && !String(cfg.storageBucket || '').trim()) {
     violations.push('[' + cfg.name + '] missing required resource identifier: storageBucket');
   }
 
