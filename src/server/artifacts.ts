@@ -343,46 +343,45 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     return raw === null ? null : raw.toString('utf8');
   }
 
-  private async deleteAllVersions(prefix: string): Promise<void> {
-    let keyMarker: string | undefined;
-    let versionIdMarker: string | undefined;
-    let truncated = false;
+  private async deleteObject(key: string): Promise<void> {
+    const response = await this.request('DELETE', key);
+    await this.ensureSuccess(response, 'delete artifact', true);
+  }
+
+  private async deletePrefix(prefix: string): Promise<void> {
+    let continuationToken: string | undefined;
     do {
-      const query: Record<string, string> = { versions: 'null', prefix };
-      if (keyMarker) query['key-marker'] = keyMarker;
-      if (versionIdMarker) query['version-id-marker'] = versionIdMarker;
+      const query: Record<string, string> = { 'list-type': '2', prefix };
+      if (continuationToken) query['continuation-token'] = continuationToken;
       const response = await this.request('GET', undefined, query);
-      await this.ensureSuccess(response, 'list artifact versions');
+      await this.ensureSuccess(response, 'list artifacts for cleanup');
       const xml = await response.text();
-      const versions: Array<{ key: string; versionId: string }> = [];
-      for (const match of xml.matchAll(/<(Version|DeleteMarker)>([\s\S]*?)<\/\1>/g)) {
-        const keyMatch = match[2].match(/<Key>([\s\S]*?)<\/Key>/);
-        const versionMatch = match[2].match(/<VersionId>([\s\S]*?)<\/VersionId>/);
-        if (keyMatch && versionMatch) {
-          versions.push({ key: decodeXml(keyMatch[1]), versionId: decodeXml(versionMatch[1]) });
-        }
+      const keys: string[] = [];
+      for (const match of xml.matchAll(/<Contents>([\\s\\S]*?)<\\/Contents>/g)) {
+        const keyMatch = match[1].match(/<Key>([\\s\\S]*?)<\\/Key>/);
+        if (keyMatch) keys.push(decodeXml(keyMatch[1]));
       }
-      for (const version of versions) {
-        const deleted = await this.request('DELETE', version.key, { versionId: version.versionId });
-        await this.ensureSuccess(deleted, 'permanently delete artifact version', true);
+      for (const key of keys) await this.deleteObject(key);
+
+      const truncated = /<IsTruncated>true<\\/IsTruncated>/i.test(xml);
+      const nextToken = xml.match(/<NextContinuationToken>([\\s\\S]*?)<\\/NextContinuationToken>/);
+      continuationToken = nextToken ? decodeXml(nextToken[1]) : undefined;
+      if (truncated && !continuationToken) {
+        throw new Error('Backblaze B2 returned a truncated object listing without a continuation token.');
       }
-      truncated = /<IsTruncated>true<\/IsTruncated>/i.test(xml);
-      const nextKey = xml.match(/<NextKeyMarker>([\s\S]*?)<\/NextKeyMarker>/);
-      const nextVersion = xml.match(/<NextVersionIdMarker>([\s\S]*?)<\/NextVersionIdMarker>/);
-      keyMarker = nextKey ? decodeXml(nextKey[1]) : undefined;
-      versionIdMarker = nextVersion ? decodeXml(nextVersion[1]) : undefined;
-      if (truncated && !keyMarker) {
-        throw new Error('Backblaze B2 returned a truncated version listing without a next key marker.');
-      }
-    } while (truncated);
+    } while (continuationToken);
   }
 
   async delete(source_id: string, job_id: string): Promise<void> {
-    await this.deleteAllVersions('artifacts/' + job_id + '/' + source_id + '/');
+    const refs = [
+      artifactRef(source_id, job_id, 'raw'),
+      artifactRef(source_id, job_id, 'normalized'),
+    ];
+    await Promise.all(refs.map((ref) => this.deleteObject(ref)));
   }
 
   async deleteJob(job_id: string): Promise<void> {
-    await this.deleteAllVersions('artifacts/' + job_id + '/');
+    await this.deletePrefix('artifacts/' + job_id + '/');
   }
 }
 
