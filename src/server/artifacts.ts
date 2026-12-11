@@ -265,7 +265,7 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     // SigV4 derives its signing scope from B2_REGION. Catch endpoint/region
     // mismatches at startup instead of sending requests that B2 will reject
     // with the opaque SignatureDoesNotMatch response.
-    const endpointRegion = this.endpoint.hostname.match(/^(?:[^.]+\\.)?s3\\.([a-z0-9-]+)\\.backblazeb2\\.com$/i)?.[1];
+    const endpointRegion = this.endpoint.hostname.match(/^(?:[^.]+\.)?s3\.([a-z0-9-]+)\.backblazeb2\.com$/i)?.[1];
     if (endpointRegion && endpointRegion.toLowerCase() !== this.region.toLowerCase()) {
       throw new Error('Backblaze B2 region mismatch: B2_ENDPOINT identifies ' + endpointRegion +
         ' but B2_REGION is ' + this.region + '. Set B2_REGION to the region embedded in B2_ENDPOINT.');
