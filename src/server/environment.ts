@@ -62,7 +62,6 @@ export const APPLET_DEV_PROJECT_ID = 'gen-lang-client-0526957989';
 const REQUIRED_FIELDS: Array<keyof EnvironmentConfig> = [
   'projectId',
   'firestoreDatabaseId',
-  'storageBucket',
   'authDomain',
 ];
 
@@ -140,6 +139,19 @@ export function findEnvironmentViolations(cfg: EnvironmentConfig): string[] {
     if (!String(cfg[field] || '').trim()) {
       violations.push(`[${cfg.name}] missing required resource identifier: ${field}`);
     }
+  }
+
+  const artifactProvider = (process.env.ARTIFACT_STORAGE_PROVIDER || 'firebase').trim().toLowerCase();
+  if (cfg.name === 'production' || cfg.name === 'staging') {
+    if (['backblaze', 'backblaze-b2', 'b2'].includes(artifactProvider)) {
+      for (const key of ['B2_ENDPOINT', 'B2_BUCKET_NAME', 'B2_REGION', 'B2_KEY_ID', 'B2_APPLICATION_KEY']) {
+        if (!String(process.env[key] || '').trim()) violations.push('[' + cfg.name + '] missing required Backblaze artifact storage setting: ' + key);
+      }
+    } else if (!String(cfg.storageBucket || '').trim()) {
+      violations.push('[' + cfg.name + '] missing required resource identifier: storageBucket');
+    }
+  } else if (!['firebase', 'firebase-storage', 'backblaze', 'backblaze-b2', 'b2'].includes(artifactProvider)) {
+    violations.push('[' + cfg.name + '] unsupported ARTIFACT_STORAGE_PROVIDER ' + artifactProvider + '.');
   }
 
   // Production and staging must never reuse the AI Studio applet project.
