@@ -281,9 +281,10 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     };
     if (contentType) headers['content-type'] = contentType;
 
-    const canonicalHeaderNames = ['host', ...Object.keys(headers).sort()];
-    const canonicalHeaders = 'host:' + url.host + '\\n'
-      + canonicalHeaderNames.slice(1).map((name) => name + ':' + headers[name].trim() + '\\n').join('');
+    const canonicalHeaderNames = [...Object.keys(headers), 'host'].sort();
+    const canonicalHeaders = canonicalHeaderNames.map((name) =>
+      name === 'host' ? 'host:' + url.host + '\n' : name + ':' + headers[name].trim() + '\n'
+    ).join('');
     const signedHeaders = canonicalHeaderNames.join(';');
     const canonicalQuery = [...url.searchParams.entries()]
       .sort(([a, av], [b, bv]) => a.localeCompare(b) || av.localeCompare(bv))
