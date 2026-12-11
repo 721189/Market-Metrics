@@ -354,7 +354,7 @@ export class ResearchPipelineManager {
     // (or after) its documents are removed.
     cancellationRegistry.abort(jobId, 'USER_CANCEL');
 
-    // Artifacts live in Firebase Storage under artifacts/{job_id}/..., not in
+    // Artifacts live in the configured object store under artifacts/{job_id}/..., not in
     // Firestore. Delete the full prefix before removing the report that tracks
     // source metadata, so failures remain retryable and do not orphan objects.
     if (resolveEnvironmentName() === 'production') {
