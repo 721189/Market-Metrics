@@ -48,7 +48,16 @@ function emit(level: LogLevel, event: string, message: string, fields: LogFields
     const ctx = [fields.request_id, fields.user_id, fields.job_id, fields.stage]
       .filter(Boolean)
       .join(' ');
-    out.write(`${line.timestamp} [${level.toUpperCase()}] ${event}: ${message}${ctx ? ` (${ctx})` : ''}\n`);
+    // Keep the human-readable development format, but do not discard the
+    // diagnostic fields needed to troubleshoot production-like deployments.
+    // Deliberately allowlist metadata rather than serializing arbitrary fields.
+    const diagnosticKeys = ['status', 'error_name', 'code', 'operation', 'retryable'] as const;
+    const diagnostics = diagnosticKeys
+      .filter((key) => fields[key] !== undefined && fields[key] !== null)
+      .map((key) => `${key}=${String(fields[key]).replace(/[\\r\\n]/g, ' ').slice(0, 500)}`)
+      .join(' ');
+    const suffix = [ctx, diagnostics].filter(Boolean).join(' | ');
+    out.write(`${line.timestamp} [${level.toUpperCase()}] ${event}: ${message}${suffix ? ` (${suffix})` : ''}\n`);
   }
 }
 
