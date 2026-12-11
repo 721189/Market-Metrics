@@ -81,9 +81,9 @@ async function runCostGovernorTests(): Promise<{ passed: boolean; message: strin
       b2Stored = Buffer.from((init?.body || new Uint8Array()) as ArrayBuffer);
       return new Response(null, { status: 200 });
     }
-    if (method === 'GET' && requestUrl.includes('versions=')) {
+    if (method === 'GET' && requestUrl.includes('list-type=2')) {
       return new Response(
-        '<ListVersionsResult><Version><Key>artifacts/job-b2/src-1/raw</Key><VersionId>version-raw-1</VersionId></Version><DeleteMarker><Key>artifacts/job-b2/src-1/normalized</Key><VersionId>version-normalized-1</VersionId></DeleteMarker><IsTruncated>false</IsTruncated></ListVersionsResult>',
+        '<ListBucketResult><Contents><Key>artifacts/job-b2/src-1/raw</Key></Contents><Contents><Key>artifacts/job-b2/src-1/normalized</Key></Contents><IsTruncated>false</IsTruncated></ListBucketResult>',
         { status: 200 },
       );
     }
@@ -107,12 +107,20 @@ async function runCostGovernorTests(): Promise<{ passed: boolean; message: strin
   if (!b2Read || b2Read.toString() !== 'b2 artifact payload') {
     return { passed: false, message: 'Backblaze download should return the uploaded bytes' };
   }
+  await b2.delete('src-1', 'job-b2');
   await b2.deleteJob('job-b2');
   if (b2Requests.some((request) => !request.authorization.startsWith('AWS4-HMAC-SHA256 '))) {
     return { passed: false, message: 'Backblaze requests must be signed with AWS Signature Version 4' };
   }
-  if (!b2Requests.some((request) => request.method === 'DELETE' && request.url.includes('artifacts/job-b2/src-1/raw') && request.url.includes('versionId=version-raw-1'))) {
-    return { passed: false, message: 'Backblaze job cleanup should permanently delete every listed object version' };
+  const deleteRequests = b2Requests.filter((request) => request.method === 'DELETE');
+  if (deleteRequests.length !== 4 ||
+      deleteRequests.some((request) => request.url.includes('versionId=')) ||
+      !deleteRequests.some((request) => request.url.includes('artifacts/job-b2/src-1/raw')) ||
+      !deleteRequests.some((request) => request.url.includes('artifacts/job-b2/src-1/normalized'))) {
+    return { passed: false, message: 'Backblaze cleanup must delete raw and normalized objects by key without requiring version-delete permissions' };
+  }
+  if (!b2Requests.some((request) => request.method === 'GET' && request.url.includes('list-type=2') && request.url.includes('prefix=artifacts%2Fjob-b2%2F'))) {
+    return { passed: false, message: 'Backblaze job cleanup must list objects by job prefix before deleting them' };
   }
 
   // --- RetrievalArtifact shape ---
