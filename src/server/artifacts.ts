@@ -357,14 +357,14 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
       await this.ensureSuccess(response, 'list artifacts for cleanup');
       const xml = await response.text();
       const keys: string[] = [];
-      for (const match of xml.matchAll(/<Contents>([\\s\\S]*?)<\\/Contents>/g)) {
-        const keyMatch = match[1].match(/<Key>([\\s\\S]*?)<\\/Key>/);
+      for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+        const keyMatch = match[1].match(/<Key>([\s\S]*?)<\/Key>/);
         if (keyMatch) keys.push(decodeXml(keyMatch[1]));
       }
       for (const key of keys) await this.deleteObject(key);
 
-      const truncated = /<IsTruncated>true<\\/IsTruncated>/i.test(xml);
-      const nextToken = xml.match(/<NextContinuationToken>([\\s\\S]*?)<\\/NextContinuationToken>/);
+      const truncated = /<IsTruncated>true<\/IsTruncated>/i.test(xml);
+      const nextToken = xml.match(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/);
       continuationToken = nextToken ? decodeXml(nextToken[1]) : undefined;
       if (truncated && !continuationToken) {
         throw new Error('Backblaze B2 returned a truncated object listing without a continuation token.');
