@@ -493,6 +493,27 @@ export async function runPrecisionHardeningTest(): Promise<{ passed: boolean; me
   }
   console.log('✔ Gemini production credential readiness is tied to GEMINI_API_KEY.');
 
+  const backblazeEnv = {
+    ...productionEnvBase,
+    STORAGE_BUCKET: '',
+    ARTIFACT_STORAGE_PROVIDER: 'backblaze',
+    B2_ENDPOINT: 'https://s3.ca-east-006.backblazeb2.com',
+    B2_BUCKET_NAME: 'market-metrics-artifacts-721189',
+    B2_REGION: 'ca-east-006',
+    B2_KEY_ID: 'test-key-id',
+    B2_APPLICATION_KEY: 'test-application-key',
+    GEMINI_API_KEY: 'test-gemini-key',
+  } as NodeJS.ProcessEnv;
+  const backblazeConfig = loadEnvironmentConfig(backblazeEnv);
+  if (findEnvironmentViolations(backblazeConfig, backblazeEnv).some(message => message.includes('storageBucket'))) {
+    return { passed: false, message: 'Production using Backblaze must not require a Firebase Storage bucket' };
+  }
+  const missingB2Secret = loadEnvironmentConfig({ ...backblazeEnv, B2_APPLICATION_KEY: '' });
+  if (!findEnvironmentViolations(missingB2Secret, { ...backblazeEnv, B2_APPLICATION_KEY: '' }).some(message => message.includes('B2_APPLICATION_KEY'))) {
+    return { passed: false, message: 'Production using Backblaze must require the application key secret' };
+  }
+  console.log('✔ Backblaze production configuration no longer requires Firebase Storage and still fails closed without B2 credentials.');
+
   const appletProjectAsProduction = loadEnvironmentConfig({
     ...productionEnvBase,
     FIREBASE_PROJECT_ID: APPLET_DEV_PROJECT_ID,
