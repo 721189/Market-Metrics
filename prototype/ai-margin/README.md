@@ -44,3 +44,19 @@ Import `calculateMargins` from `engine.ts` and pass normalized usage cost rows, 
 ## Run the synthetic pipeline tests
 
 `npm run test:ai-margin` runs calculation, import, reconciliation and report-export tests. Keep raw prompts/completions out of scope.
+
+## Run the synthetic demo
+
+From the repository root:
+
+```bash
+npm run demo:ai-margin
+```
+
+The demo reads the synthetic files in `fixtures/` and writes a combined report CSV to stdout. Redirect it to a local file if needed:
+
+```bash
+npm run demo:ai-margin > ai-margin-report.csv
+```
+
+The fixture contains two client projects, a shared voice-service cost allocated 50/50 by an explicit rule, and an invoice variance to demonstrate exception reporting. All records are synthetic.
