@@ -17,7 +17,7 @@
     "lint": "tsc --noEmit",
     "test": "tsx src/tests/integration.test.ts && npm run test:ai-margin",
     "test:load": "tsx src/tests/load.test.ts",
-    "test:ai-margin": "tsx --test prototype/ai-margin/engine.test.ts"
+    "test:ai-margin": "tsx --test prototype/ai-margin/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
