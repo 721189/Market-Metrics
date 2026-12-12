@@ -78,7 +78,7 @@ export function calculateMargins(input: {
 
   type Acc = { revenue: number; direct: number; shared: number };
   const projectTotals = new Map<string, Acc>();
-  const keyOf = (projectId: string, currency: string) => `${currency}::${projectId}`;
+  const keyOf = (projectId: string, currency: string) => JSON.stringify([currency, projectId]);
   const ensure = (projectId: string, currency: string): Acc => {
     const key = keyOf(projectId, currency);
     const current = projectTotals.get(key) ?? { revenue: 0, direct: 0, shared: 0 };
@@ -114,7 +114,7 @@ export function calculateMargins(input: {
   }
 
   const projects: ProjectMargin[] = [...projectTotals.entries()].map(([key, acc]) => {
-    const [currency, projectId] = key.split('::');
+    const [currency, projectId] = JSON.parse(key) as [string, string];
     const totalAiCost = acc.direct + acc.shared;
     const contributionBeforeLabour = acc.revenue - totalAiCost;
     return {
