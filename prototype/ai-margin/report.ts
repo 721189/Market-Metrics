@@ -2,7 +2,8 @@ import type { MarginReport } from './engine.js';
 import type { ReconciliationLine } from './reconciliation.js';
 
 function cell(value: string | number): string {
-  const raw = String(value);
+  const normalized = typeof value === 'number' ? Number(value.toFixed(8)) : value;
+  const raw = String(normalized);
   const firstNonWhitespace = raw.trimStart()[0];
   const unsafePrefix = typeof value === 'string' && (['=', '+', '-', '@'].includes(firstNonWhitespace) || raw.charCodeAt(0) === 9 || raw.charCodeAt(0) === 13);
   const text = unsafePrefix ? `'${raw}` : raw;
@@ -16,7 +17,7 @@ export function renderEconomicsCsv(margins: MarginReport, reconciliation: Reconc
   ];
   for (const p of margins.projects) lines.push([
     'PROJECT', p.currency, p.projectId, '', p.revenue, p.directAiCost, p.allocatedSharedCost,
-    p.totalAiCost, p.contributionBeforeLabour, p.marginPct ?? '', '', '', '', '',
+    p.totalAiCost, p.contributionBeforeLabour, p.marginPct === null ? '' : Number(p.marginPct.toFixed(2)), '', '', '', '',
   ].map(cell).join(','));
   for (const r of margins.unallocatedCosts) lines.push([
     'UNALLOCATED_COST', r.currency, r.sourceId, r.reason, '', '', '', r.amount, '', '', '', '', '', 'UNALLOCATED',
