@@ -100,3 +100,13 @@ test('runs the checked-in synthetic fixture through margin and reconciliation ca
   assert.equal(reconciled.find((row) => row.service === 'voice-api')?.status, 'INVOICE_EXCEEDS_USAGE');
   assert.equal(reconciled.find((row) => row.service === 'voice-api')?.variance, 5);
 });
+
+test('executes the documented demo CLI and emits a complete synthetic report', () => {
+  const output = execFileSync('npx', ['tsx', 'prototype/ai-margin/demo.ts'], {
+    cwd: process.cwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  assert.match(output, /PROJECT,USD,client-alpha/);
+  assert.match(output, /PROJECT,USD,client-beta/);
+  assert.match(output, /RECONCILIATION,USD,VoiceCo,voice-api/);
+  assert.match(output, /INVOICE_EXCEEDS_USAGE/);
+});
