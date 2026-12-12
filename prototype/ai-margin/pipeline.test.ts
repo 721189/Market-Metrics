@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
 import { parseInvoiceCsv, parseRevenueCsv, parseUsageCsv } from './csv.ts';
 import { reconcileInvoices } from './reconciliation.ts';
 import { renderEconomicsCsv } from './report.ts';
@@ -74,9 +77,6 @@ test('CSV report neutralizes spreadsheet formula injection in imported labels', 
 });
 
 test('runs the checked-in synthetic fixture through margin and reconciliation calculations', () => {
-  const { readFileSync } = require('node:fs');
-  const { fileURLToPath } = require('node:url');
-  const { dirname, resolve } = require('node:path');
   const here = dirname(fileURLToPath(import.meta.url));
   const load = (name: string) => readFileSync(resolve(here, 'fixtures', name), 'utf8');
   const usage = parseUsageCsv(load('usage.csv'));
