@@ -3,7 +3,8 @@ import type { ReconciliationLine } from './reconciliation.js';
 
 function cell(value: string | number): string {
   const raw = String(value);
-  const unsafePrefix = typeof value === 'string' && ['=', '+', '-', '@', '\\t', '\\r'].some((prefix) => raw.startsWith(prefix));
+  const firstNonWhitespace = raw.trimStart()[0];
+  const unsafePrefix = typeof value === 'string' && (['=', '+', '-', '@'].includes(firstNonWhitespace) || raw.charCodeAt(0) === 9 || raw.charCodeAt(0) === 13);
   const text = unsafePrefix ? `'${raw}` : raw;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
