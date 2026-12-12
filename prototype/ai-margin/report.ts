@@ -2,7 +2,8 @@ import type { MarginReport } from './engine.js';
 import type { ReconciliationLine } from './reconciliation.js';
 
 function cell(value: string | number): string {
-  const text = String(value);
+  const raw = String(value);
+  const text = typeof value === 'string' && /^[=+\\-@\\t\\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
