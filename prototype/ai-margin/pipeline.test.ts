@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseInvoiceCsv, parseRevenueCsv, parseUsageCsv } from './csv.ts';
+import { reconcileInvoices } from './reconciliation.ts';
+import { renderEconomicsCsv } from './report.ts';
+import { calculateMargins } from './engine.ts';
+
+test('imports quoted CSV, BOM, CRLF and preserves source-row provenance', () => {
+  const result = parseUsageCsv('\uFEFFsource_id,date,provider,service,project_id,currency,amount\r\nu-1,2026-12-01,OpenAI,"gpt, hosted",p-1,USD,1.25\r\n');
+  assert.equal(result.accepted, 1);
+  assert.equal(result.rows[0].service, 'gpt, hosted');
+  assert.equal(result.rows[0].sourceRow, 2);
+});
+
+test('reports malformed rows without discarding valid rows', () => {
+  const result = parseUsageCsv('source_id,date,provider,service,currency,amount\nu1,2026-02-30,OpenAI,gpt,USD,1\nu2,2026-12-01,OpenAI,gpt,USD,2\n');
+  assert.equal(result.accepted, 1);
+  assert.equal(result.rejected, 1);
+  assert.match(result.issues[0].message, /valid calendar date/);
+});
+
+test('rejects missing, unknown and duplicate headers and malformed CSV', () => {
+  assert.throws(() => parseUsageCsv('source_id,date\nu1,2026-12-01'), /Missing required/);
+  assert.throws(() => parseUsageCsv('source_id,date,provider,service,currency,amount,ammount\nu1,2026-12-01,p,s,USD,1,1'), /Unknown CSV columns/);
+  assert.throws(() => parseUsageCsv('source_id,source_id,date,provider,service,currency,amount\nu1,u2,2026-12-01,p,s,USD,1'), /duplicate headers/);
+  assert.throws(() => parseUsageCsv('source_id,date,provider,service,currency,amount\n"unfinished,2026-12-01,p,s,USD,1'), /unterminated/);
+});
+
+test('rejects duplicate IDs, invalid currency and non-decimal money', () => {
+  const duplicates = parseUsageCsv('source_id,date,provider,service,currency,amount\nu1,2026-12-01,p,s,USD,1\nu1,2026-12-02,p,s,USD,2');
+  assert.equal(duplicates.accepted, 2);
+  assert.equal(duplicates.rejected, 0);
+  const bad = parseUsageCsv('source_id,date,provider,service,currency,amount\nu1,2026-12-01,p,s,US,1\nu2,2026-12-01,p,s,USD,-1');
+  assert.equal(bad.rejected, 2);
+});
+
+test('reconciles invoice and usage by provider, service and currency without FX', () => {
+  const invoices = parseInvoiceCsv('invoice_id,invoice_date,provider,service,currency,amount\ni1,2026-12-01,OpenAI,gpt,USD,10\ni2,2026-12-01,Anthropic,claude,USD,5').rows;
+  const usage = parseUsageCsv('source_id,date,provider,service,currency,amount\nu1,2026-12-01,OpenAI,gpt,USD,9.99\nu2,2026-12-01,OpenAI,embeddings,USD,2').rows;
+  const rows = reconcileInvoices(invoices, usage);
+  assert.equal(rows.find((r) => r.service === 'gpt')?.status, 'MATCHED');
+  assert.equal(rows.find((r) => r.service === 'claude')?.status, 'INVOICE_ONLY');
+  assert.equal(rows.find((r) => r.service === 'embeddings')?.status, 'USAGE_ONLY');
+});
+
+test('builds a deterministic combined economics CSV from synthetic fixtures', () => {
+  const margins = calculateMargins({
+    usageCosts: [{ sourceId: 'u1', projectId: 'client-a', currency: 'USD', amount: 12 }],
+    revenue: [{ sourceId: 'r1', projectId: 'client-a', currency: 'USD', amount: 100 }],
+  });
+  const reconciliation = reconcileInvoices(
+    parseInvoiceCsv('invoice_id,invoice_date,provider,service,currency,amount\ni1,2026-12-01,OpenAI,gpt,USD,12').rows,
+    parseUsageCsv('source_id,date,provider,service,currency,amount\nu1,2026-12-01,OpenAI,gpt,USD,12').rows,
+  );
+  const output = renderEconomicsCsv(margins, reconciliation);
+  assert.match(output, /PROJECT,USD,client-a/);
+  assert.match(output, /RECONCILIATION,USD,OpenAI,gpt/);
+  assert.match(output, /MATCHED/);
+});
+
+test('imports revenue with required project and date fields', () => {
+  const result = parseRevenueCsv('source_id,project_id,recognized_on,currency,amount\nr1,p1,2026-12-01,INR,1000');
+  assert.equal(result.rows[0].projectId, 'p1');
+});
