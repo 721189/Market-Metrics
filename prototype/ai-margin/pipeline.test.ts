@@ -28,8 +28,9 @@ test('rejects missing, unknown and duplicate headers and malformed CSV', () => {
 
 test('rejects duplicate IDs, invalid currency and non-decimal money', () => {
   const duplicates = parseUsageCsv('source_id,date,provider,service,currency,amount\nu1,2026-12-01,p,s,USD,1\nu1,2026-12-02,p,s,USD,2');
-  assert.equal(duplicates.accepted, 2);
-  assert.equal(duplicates.rejected, 0);
+  assert.equal(duplicates.accepted, 1);
+  assert.equal(duplicates.rejected, 1);
+  assert.match(duplicates.issues[0].message, /Duplicate source_id/);
   const bad = parseUsageCsv('source_id,date,provider,service,currency,amount\nu1,2026-12-01,p,s,US,1\nu2,2026-12-01,p,s,USD,-1');
   assert.equal(bad.rejected, 2);
 });
