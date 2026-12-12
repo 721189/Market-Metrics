@@ -91,8 +91,20 @@ function money(get: (name: string) => string): { currency: string; amount: numbe
   return { currency, amount };
 }
 
+function uniqueRows<T extends { sourceRow: number }>(result: CsvParseResult<T>, id: (row: T) => string, label: string): CsvParseResult<T> {
+  const seen = new Set<string>();
+  const rows: T[] = [];
+  const issues = [...result.issues];
+  for (const row of result.rows) {
+    const value = id(row);
+    if (seen.has(value)) issues.push({ row: row.sourceRow, field: label, message: `Duplicate ${label}: ${value}` });
+    else { seen.add(value); rows.push(row); }
+  }
+  return { rows, issues, accepted: rows.length, rejected: issues.length };
+}
+
 export function parseUsageCsv(input: string): CsvParseResult<ImportedUsage> {
-  return validate(input, ['source_id', 'date', 'provider', 'service', 'currency', 'amount'],
+  return uniqueRows(validate(input, ['source_id', 'date', 'provider', 'service', 'currency', 'amount'],
     ['source_id', 'date', 'provider', 'service', 'project_id', 'currency', 'amount'],
     (get, sourceRow) => {
       const { currency, amount } = money(get);
@@ -104,11 +116,11 @@ export function parseUsageCsv(input: string): CsvParseResult<ImportedUsage> {
         ...(get('project_id') ? { projectId: get('project_id') } : {}),
         currency, amount, sourceRow,
       };
-    });
+    }), (row) => row.sourceId, 'source_id');
 }
 
 export function parseInvoiceCsv(input: string): CsvParseResult<ImportedInvoice> {
-  return validate(input, ['invoice_id', 'invoice_date', 'provider', 'service', 'currency', 'amount'],
+  return uniqueRows(validate(input, ['invoice_id', 'invoice_date', 'provider', 'service', 'currency', 'amount'],
     ['invoice_id', 'invoice_date', 'provider', 'service', 'currency', 'amount'],
     (get, sourceRow) => {
       const { currency, amount } = money(get);
@@ -119,11 +131,11 @@ export function parseInvoiceCsv(input: string): CsvParseResult<ImportedInvoice> 
         service: requiredText(get('service'), 'service'),
         currency, amount, sourceRow,
       };
-    });
+    }), (row) => row.invoiceId, 'invoice_id');
 }
 
 export function parseRevenueCsv(input: string): CsvParseResult<ImportedRevenue> {
-  return validate(input, ['source_id', 'project_id', 'recognized_on', 'currency', 'amount'],
+  return uniqueRows(validate(input, ['source_id', 'project_id', 'recognized_on', 'currency', 'amount'],
     ['source_id', 'project_id', 'recognized_on', 'currency', 'amount'],
     (get, sourceRow) => {
       const { currency, amount } = money(get);
@@ -133,7 +145,7 @@ export function parseRevenueCsv(input: string): CsvParseResult<ImportedRevenue> 
         recognizedOn: date(get('recognized_on'), 'recognized_on'),
         currency, amount, sourceRow,
       };
-    });
+    }), (row) => row.sourceId, 'source_id');
 }
 
 export function rejectDuplicateIds<T>(rows: T[], id: (row: T) => string, label: string): CsvIssue[] {
