@@ -38,15 +38,28 @@ The first offer should be a paid, human-assisted audit. Build a multi-tenant Saa
 
 Do not position as a replacement for CloudZero, Langfuse, LangSmith, Productive, or accounting software. The early product may export results back to them.
 
-### Sources
+### Verified competitor capability and pricing snapshot (12 Dec 2026)
 
-- CloudZero AI cost allocation and unit-economics positioning: https://www.cloudzero.com/solutions/ai/ and https://www.cloudzero.com/
-- LLM observability feature/pricing comparison (secondary source, re-check vendor pages before quoting): https://www.langchain.com/resources/llm-observability-tools
-- AI observability pricing meters and comparison: https://arize.com/resources/ai-observability-pricing/
-- Agency project profitability tools and workflows: https://www.teamwork.com/blog/ai-tools-predict-project-profitability/
-- Agency project-management pricing/feature comparison (secondary source): https://www.scoro.com/blog/agency-project-management-software/
+| Vendor | Verified official capability | Public pricing signal | Consequence for our wedge |
+|---|---|---|---|
+| CloudZero | AI spend allocated to customer, product, feature, model, agent and workflow; unit economics; shared/multi-tenant cost allocation; telemetry integrations. | Custom quote; all capabilities in one subscription. | Strongest direct competitor. We cannot claim attribution or cost-per-customer is missing from the market. Test whether a CSV-first service for smaller AI agencies is materially easier/cheaper to adopt. |
+| Finout | Cloud and AI spend management, allocation, budgets and cost governance. | Custom quote; annual fee based on committed spend tier, not per-seat. | Strong enterprise FinOps alternative; validate whether target agencies are too small or do not need broad cloud FinOps. |
+| Langfuse | LLM traces, observations, scores and usage-based pricing; can be self-hosted. | Official calculator currently shows $29 Core base plus usage; first 100k units free and additional usage tiered. | Observability data source or adjacent tool; not an automatic agency P&L/revenue reconciliation replacement. |
+| Portkey | AI gateway, routing, fallbacks, retries, logs, traces, metadata and cost visibility. | Free tier; Production $49/month with 100k recorded logs, overages priced separately; Enterprise custom. | Low-cost telemetry/gateway alternative; could provide source data rather than compete on project economics. |
+| Productive | Agency PSA: budgets, tracked labour costs, profitability reports, revenue recognition, retainers and invoicing. | Official pricing page lists Professional at $25/user/month billed annually (page also shows a $240/month total for 10 users); Ultimate quote-led. | Directly covers agency project profitability. Our case only survives if AI/provider cost reconciliation adds a distinct, valued layer. |
+| Scoro | Service-business suite with time/labour costing, budgets, margin and financial reports, invoicing and retainers. | Starts at $15/user/month; five-seat minimum. | Same overlap: don't rebuild PSA. Verify whether AI variable costs are absent or handled manually in target workflows. |
+| Teamwork.com | PSA with project/client budgets, revenue/cost/profitability insights and project profitability forecasting. | Basics listed at $9.99/user/month billed yearly; higher-tier functionality includes profitability reports. | Another strong incumbent; need evidence of a workflow gap, not a feature checklist gap. |
 
-Pricing is indicative and time-sensitive. Never quote it in a sales conversation without checking the vendor's current pricing page.
+Sources (official vendor pages; snapshot date 12 Dec 2026):
+- CloudZero AI allocation and unit economics: https://www.cloudzero.com/solutions/ai/ ; unit economics docs: https://docs.cloudzero.com/docs/unit-economics ; pricing: https://www.cloudzero.com/pricing/
+- Finout pricing and AI/cloud positioning: https://www.finout.io/pricing
+- Langfuse pricing: https://langfuse.com/pricing
+- Portkey pricing: https://portkey.ai/pricing
+- Productive profitability: https://productive.io/profitability/ ; pricing: https://productive.io/pricing/
+- Scoro pricing and features: https://www.scoro.com/pricing/
+- Teamwork pricing: https://www.teamwork.com/pricing/
+
+Pricing is a dated public snapshot, not a quote or purchasing recommendation. Re-check vendor pages before quoting in sales conversations.
 
 ## 3. Initial ideal customer profile
 
