@@ -59,4 +59,4 @@ The demo reads the synthetic files in `fixtures/` and writes a combined report C
 npm run demo:ai-margin > ai-margin-report.csv
 ```
 
-The fixture contains two client projects, a shared voice-service cost allocated 50/50 by an explicit rule, and an invoice variance to demonstrate exception reporting. All records are synthetic.
+The fixture contains two client projects, a shared voice-service cost allocated 50/50 by an explicit rule, and an invoice variance to demonstrate exception reporting. All records are synthetic. The CLI test compares its complete stdout byte-for-byte with `fixtures/expected-report.csv`.
