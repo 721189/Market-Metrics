@@ -105,6 +105,9 @@ test('executes the documented demo CLI and emits a complete synthetic report', (
   const output = execFileSync('npx', ['tsx', 'prototype/ai-margin/demo.ts'], {
     cwd: process.cwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   });
+  const here = dirname(fileURLToPath(import.meta.url));
+  const expected = readFileSync(resolve(here, 'fixtures', 'expected-report.csv'), 'utf8');
+  assert.equal(output, expected);
   assert.match(output, /PROJECT,USD,client-alpha/);
   assert.match(output, /PROJECT,USD,client-beta/);
   assert.match(output, /RECONCILIATION,USD,VoiceCo,voice-api/);
