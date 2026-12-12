@@ -148,13 +148,3 @@ export function parseRevenueCsv(input: string): CsvParseResult<ImportedRevenue> 
     }), (row) => row.sourceId, 'source_id');
 }
 
-export function rejectDuplicateIds<T>(rows: T[], id: (row: T) => string, label: string): CsvIssue[] {
-  const seen = new Set<string>(), duplicates = new Set<string>(), issues: CsvIssue[] = [];
-  for (const row of rows) {
-    const value = id(row);
-    if (seen.has(value)) duplicates.add(value);
-    seen.add(value);
-  }
-  for (const value of duplicates) issues.push({ row: 0, field: label, message: `Duplicate ${label}: ${value}` });
-  return issues;
-}
