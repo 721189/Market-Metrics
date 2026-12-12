@@ -72,3 +72,31 @@ test('CSV report neutralizes spreadsheet formula injection in imported labels', 
   const output = renderEconomicsCsv(margins, []);
   assert.match(output, /'=/);
 });
+
+test('runs the checked-in synthetic fixture through margin and reconciliation calculations', () => {
+  const { readFileSync } = require('node:fs');
+  const { fileURLToPath } = require('node:url');
+  const { dirname, resolve } = require('node:path');
+  const here = dirname(fileURLToPath(import.meta.url));
+  const load = (name: string) => readFileSync(resolve(here, 'fixtures', name), 'utf8');
+  const usage = parseUsageCsv(load('usage.csv'));
+  const invoices = parseInvoiceCsv(load('invoices.csv'));
+  const revenue = parseRevenueCsv(load('revenue.csv'));
+  assert.equal(usage.rejected + invoices.rejected + revenue.rejected, 0);
+  const margins = calculateMargins({
+    usageCosts: usage.rows.map((row) => ({ sourceId: row.sourceId, projectId: row.projectId, currency: row.currency, amount: row.amount })),
+    revenue: revenue.rows.map((row) => ({ sourceId: row.sourceId, projectId: row.projectId, currency: row.currency, amount: row.amount })),
+    sharedAllocations: [
+      { sourceId: 'usage-voice-shared', projectId: 'client-alpha', percentage: 0.5 },
+      { sourceId: 'usage-voice-shared', projectId: 'client-beta', percentage: 0.5 },
+    ],
+  });
+  const alpha = margins.projects.find((row) => row.projectId === 'client-alpha');
+  const beta = margins.projects.find((row) => row.projectId === 'client-beta');
+  assert.equal(alpha?.totalAiCost, 22.5);
+  assert.equal(beta?.totalAiCost, 18.25);
+  const reconciled = reconcileInvoices(invoices.rows, usage.rows);
+  assert.equal(reconciled.find((row) => row.service === 'gpt-api')?.status, 'MATCHED');
+  assert.equal(reconciled.find((row) => row.service === 'voice-api')?.status, 'INVOICE_EXCEEDS_USAGE');
+  assert.equal(reconciled.find((row) => row.service === 'voice-api')?.variance, 5);
+});
