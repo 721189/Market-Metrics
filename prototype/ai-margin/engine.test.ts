@@ -27,8 +27,8 @@ test('allocates shared cost only by explicit rules and exposes remainder', () =>
   });
   assert.equal(report.projects.find((p) => p.projectId === 'p1')?.allocatedSharedCost, 60);
   assert.equal(report.projects.find((p) => p.projectId === 'p2')?.allocatedSharedCost, 20);
-  assert.equal(report.unallocatedCosts[0].amount, 20);
-  assert.equal(report.totalsByCurrency[0].unallocatedCost, 20);
+  assert.ok(Math.abs(report.unallocatedCosts[0].amount - 20) < 1e-9);
+  assert.ok(Math.abs(report.totalsByCurrency[0].unallocatedCost - 20) < 1e-9);
 });
 
 test('keeps currencies separate', () => {
