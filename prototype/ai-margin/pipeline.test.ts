@@ -63,3 +63,12 @@ test('imports revenue with required project and date fields', () => {
   const result = parseRevenueCsv('source_id,project_id,recognized_on,currency,amount\nr1,p1,2026-12-01,INR,1000');
   assert.equal(result.rows[0].projectId, 'p1');
 });
+
+test('CSV report neutralizes spreadsheet formula injection in imported labels', () => {
+  const margins = calculateMargins({
+    usageCosts: [],
+    revenue: [{ sourceId: 'r1', projectId: '=HYPERLINK("https://example.invalid")', currency: 'USD', amount: 10 }],
+  });
+  const output = renderEconomicsCsv(margins, []);
+  assert.match(output, /'=/);
+});
