@@ -1,5 +1,5 @@
 section,currency,project_or_provider,service,revenue,direct_ai_cost,shared_ai_cost,total_ai_cost,contribution_before_labour,margin_pct,invoice_total,usage_total,variance,status
 PROJECT,USD,client-alpha,,100,12.5,10,22.5,77.5,77.5,,,,
-PROJECT,USD,client-beta,,60,8.25,10,18.25,41.75,69.5833333333,,,,
+PROJECT,USD,client-beta,,60,8.25,10,18.25,41.75,69.58,,,,
 RECONCILIATION,USD,OpenAI,gpt-api,,,,,,,20.75,20.75,0,MATCHED
 RECONCILIATION,USD,VoiceCo,voice-api,,,,,,,25,20,5,INVOICE_EXCEEDS_USAGE
