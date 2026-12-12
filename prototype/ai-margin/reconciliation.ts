@@ -30,7 +30,7 @@ export function reconcileInvoices(invoices: ImportedInvoice[], usage: ImportedUs
   }
   return [...groups.values()].map((g) => {
     const variance = g.invoice - g.usage;
-    const status = !g.usageRows.length ? 'INVOICE_ONLY'
+    const status: ReconciliationLine['status'] = !g.usageRows.length ? 'INVOICE_ONLY'
       : !g.invoiceRows.length ? 'USAGE_ONLY'
       : Math.abs(variance) <= tolerance ? 'MATCHED'
       : variance > 0 ? 'INVOICE_EXCEEDS_USAGE' : 'USAGE_EXCEEDS_INVOICE';
