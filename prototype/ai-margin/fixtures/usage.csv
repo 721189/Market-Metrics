@@ -1,0 +1,4 @@
+source_id,date,provider,service,project_id,currency,amount
+usage-openai-alpha,2026-12-01,OpenAI,gpt-api,client-alpha,USD,12.50
+usage-openai-beta,2026-12-01,OpenAI,gpt-api,client-beta,USD,8.25
+usage-voice-shared,2026-12-01,VoiceCo,voice-api,,USD,20.00

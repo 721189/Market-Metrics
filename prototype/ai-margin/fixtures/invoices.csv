@@ -1,0 +1,3 @@
+invoice_id,invoice_date,provider,service,currency,amount
+inv-openai,2026-12-02,OpenAI,gpt-api,USD,20.75
+inv-voice,2026-12-02,VoiceCo,voice-api,USD,25.00

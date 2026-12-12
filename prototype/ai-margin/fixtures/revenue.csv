@@ -1,0 +1,3 @@
+source_id,project_id,recognized_on,currency,amount
+rev-alpha,client-alpha,2026-12-01,USD,100.00
+rev-beta,client-beta,2026-12-01,USD,60.00
