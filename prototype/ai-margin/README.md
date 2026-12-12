@@ -15,7 +15,7 @@ This is an isolated, experimental calculation core for the AI delivery economics
 From the repository root:
 
 ```bash
-npx tsx --test prototype/ai-margin/engine.test.ts
+npm run test:ai-margin
 ```
 
 ## API
@@ -24,13 +24,23 @@ Import `calculateMargins` from `engine.ts` and pass normalized usage cost rows, 
 
 ## Deliberate limitations
 
-- No CSV parser or upload UI yet.
+- Strict CSV imports for usage, invoices and revenue, with row-level validation and source-row provenance.
 - No provider API integrations or credential handling.
-- No FX conversion, taxes, credits, discounts, or invoice reconciliation yet.
+- Invoice-versus-usage reconciliation by provider/service/currency, with explicit invoice-only and usage-only exceptions.
+- Combined economics CSV export; no FX conversion, taxes, credits or discount modelling yet.
 - No labour costing.
 - No persistence, authentication, or multi-tenancy.
 - No production use until tests, data-handling controls, and buyer validation are complete.
 
-## Next build step
+## CSV contracts
 
-Add a strict CSV import/validation layer with source-row provenance, duplicate detection, currency/date validation, and an invoice-versus-usage reconciliation report. Keep raw prompt/completion content out of scope.
+- Usage: `source_id,date,provider,service,project_id,currency,amount` (`project_id` optional).
+- Invoice: `invoice_id,invoice_date,provider,service,currency,amount`.
+- Revenue: `source_id,project_id,recognized_on,currency,amount`.
+- Dates must be real `YYYY-MM-DD` calendar dates; currency is a three-letter code; amounts are non-negative decimal strings with up to eight fractional digits.
+- Duplicate source/invoice IDs are rejected after the first occurrence. Invalid rows are reported with source row numbers; headers must be known and required columns present.
+- Reconciliation groups on provider, service and currency only. It does not infer billing-period alignment, explain variance, or convert FX.
+
+## Run the synthetic pipeline tests
+
+`npm run test:ai-margin` runs calculation, import, reconciliation and report-export tests. Keep raw prompts/completions out of scope.
