@@ -10,7 +10,7 @@
 
 services:
   - type: web
-    name: market-metrics
+    name: Market-Metrics
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerContext: .
