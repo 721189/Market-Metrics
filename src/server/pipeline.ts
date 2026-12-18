@@ -1296,7 +1296,7 @@ export class ResearchPipelineManager {
     recordJobCompleted(Date.now() - pipelineStartedAt, { job_id: job.id });
     // userId threads through so the spend persists into the CostStore and
     // the next canStartJob() call for this user sees the real total.
-    recordCostPerJob(costGovernor.snapshot(job.id).request.estimated_cost_usd, { job_id: job.id }, userId);
+    await recordCostPerJob(costGovernor.snapshot(job.id).request.estimated_cost_usd, { job_id: job.id }, userId);
 
     await logAndEmitEvent(job, 'completed', 'GENERATING_REPORT', 'Intelligence dossier successfully generated, audited, and persisted to database.', 100, {
       report_id: job.id,
