@@ -1,8 +1,8 @@
 name: Build & Push Docker Image
 
-# Backend image for Railway. Promotion path: only commits whose CI run
-# succeeded become deployable images. Vercel builds the frontend separately
-# on its own (Vite output) — this workflow is backend-only.
+# Reusable Docker image artifact. The current Render service builds directly
+# from the linked repository's Dockerfile; it does not pull this GHCR image.
+# This workflow runs after successful CI on main and smoke-tests the image.
 
 on:
   workflow_run:

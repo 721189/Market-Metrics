@@ -210,18 +210,31 @@ async function startServer() {
   });
 
   app.get('/ready', async (req: Request, res: Response) => {
-    // Readiness must not fabricate a tenant. Queue depth is tenant-independent
-    // and comes from the queue collection; per-tenant job counts are not
-    // probed here (that would require inventing an identity).
-    const queueStats = await researchQueue.getStats();
+    // Readiness requires a real Firestore round-trip. A failed queue query must
+    // not be converted into an all-zero queue and reported as healthy.
+    try {
+      const queueStats = await researchQueue.getStats();
+      const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
+      const tavilyConfigured = Boolean(process.env.TAVILY_API_KEY);
+      const ready = geminiConfigured && tavilyConfigured;
 
-    res.status(200).json({
-      status: 'ready',
-      gemini_configured: Boolean(process.env.GEMINI_API_KEY),
-      environment: process.env.NODE_ENV || 'development',
-      queue: queueStats,
-      version: '2.0.0',
-    });
+      res.status(ready ? 200 : 503).json({
+        status: ready ? 'ready' : 'not_ready',
+        gemini_configured: geminiConfigured,
+        tavily_configured: tavilyConfigured,
+        firestore_reachable: true,
+        environment: process.env.NODE_ENV || 'development',
+        queue: queueStats,
+        version: '2.0.0',
+      });
+    } catch {
+      res.status(503).json({
+        status: 'not_ready',
+        firestore_reachable: false,
+        environment: process.env.NODE_ENV || 'development',
+        version: '2.0.0',
+      });
+    }
   });
 
   // -------------------------------------------------------------

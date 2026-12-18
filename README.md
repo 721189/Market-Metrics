@@ -8,7 +8,7 @@
 [![Build & Push Docker Image](https://github.com/721189/Market-Metrics/actions/workflows/build-push.yml/badge.svg)](https://github.com/721189/Market-Metrics/actions/workflows/build-push.yml)
 [![Deploy](https://github.com/721189/Market-Metrics/actions/workflows/deploy.yml/badge.svg)](https://github.com/721189/Market-Metrics/actions/workflows/deploy.yml)
 
-`TypeScript` · `React 19` · `Express` · `Firestore` · `Gemini` · `Docker` · `Railway + Vercel`
+`TypeScript` · `React 19` · `Express` · `Firestore` · `Gemini` · `Docker` · `Render`
 
 </div>
 
@@ -73,16 +73,16 @@ omits the claim and records the gap rather than inventing a placeholder.
 
 ```mermaid
 flowchart TB
-    subgraph Browser["Browser — Vercel (static SPA)"]
+    subgraph Browser["User browser"]
         UI["React 19 + Tailwind<br/>Research form · Progress HUD · Report"]
         SSE["EventSource<br/>live progress stream"]
     end
 
-    subgraph API["API — Railway (Docker container, Express)"]
-        MW["Middleware chain<br/>CORS → Auth → Rate limit → Admin gate"]
+    subgraph Render["Render — single Docker web service"]
+        MW["Express API + static Vite SPA"]
         ROUTES["REST + SSE routes"]
         PIPE["Research pipeline<br/>7 stages, in-process"]
-        WORKERS["Worker loop<br/>lease-holding, cancellable"]
+        WORKERS["Embedded queue worker<br/>lease-holding, cancellable"]
     end
 
     subgraph External["External dependencies"]
@@ -92,10 +92,10 @@ flowchart TB
 
     subgraph Persistence["Persistence"]
         FS[("Firestore<br/>jobs · events · sources<br/>evidence · claims · reports")]
-        ART["Artifact storage<br/>raw bytes + normalized text<br/>(interface; in-memory now)"]
+        ART["Artifact storage<br/>raw bytes + normalized text<br/>(durable provider selected by config)"]
     end
 
-    UI -->|Bearer token + JSON| MW
+    UI -->|Same-origin HTTPS + Firebase ID token| MW
     SSE -.->|Server-Sent Events| ROUTES
     MW --> ROUTES --> PIPE
     WORKERS --> PIPE
@@ -548,54 +548,53 @@ thrown** — telemetry must never take down serving — and persistence is skipp
 
 ```mermaid
 flowchart TB
-    U["User browser"] --> SPA
+    U["User browser"] --> APP
 
-    subgraph Vercel["Vercel — static frontend"]
-        SPA["Vite SPA build (dist/)<br/>browser bundle only · no secrets"]
+    subgraph Render["Render — Market-Metrics web service"]
+        APP["Docker container<br/>Express API + built Vite SPA"]
+        WK["Embedded Firestore queue worker"]
     end
 
-    subgraph Railway["Railway — backend container"]
-        API["Express API<br/>/health · /ready · /api/v1/*"]
-        WK["Worker loop<br/>same process today"]
+    subgraph Firebase["Firebase / Google Cloud"]
+        AUTH["Firebase Auth<br/>ID-token verification"]
+        FS[("Firestore<br/>jobs · queue · events · reports · cost buckets")]
+        GCS["Firebase Cloud Storage<br/>(when selected)"]
     end
 
-    subgraph GCP["Google Cloud"]
-        FBA["Firebase Auth<br/>ID tokens"]
-        FS[("Firestore<br/>jobs · sources · evidence<br/>claims · reports · ops_metrics")]
+    subgraph Providers["External providers"]
         GEM["Gemini API"]
+        TAV["Tavily search"]
+        B2["Backblaze B2<br/>(when selected)"]
+        WEB["Public web sources"]
     end
 
-    subgraph GHCR["GitHub Container Registry"]
-        IMG["ghcr.io/721189/market-metrics"]
-    end
-
-    SPA -->|"HTTPS + Bearer ID token<br/>CORS: FRONTEND_ORIGIN"| API
-    SPA -.->|"SSE progress stream"| API
-    API --> FBA
-    API --> FS
+    APP --> AUTH
+    APP --> FS
     WK --> FS
     WK --> GEM
-    IMG -->|"build & deploy"| API
+    WK --> TAV
+    WK --> WEB
+    APP --> GCS
+    APP --> B2
 ```
 
 | Component | Host | Notes |
 |---|---|---|
-| Front end | **Vercel** | Static SPA from `npm run build`. Holds **no** credentials — the model key never reaches the bundle |
-| API | **Railway** | Docker image; `GET /health` liveness, `GET /ready` readiness (includes queue stats) |
-| Database | **Firestore** | Multi-database aware via `FIRESTORE_DATABASE_ID` |
-| Identity | **Firebase Auth** | ID tokens verified server-side; add the Vercel domain to *Authorized domains* |
-| Model | **Gemini** | Server-side only, never client-side |
-| Images | **GHCR** | Tagged per commit (`main`, `main-<sha>`); the verified artifact is what gets promoted |
+| Front end + API | **Render** | One Docker web service. Express serves the built Vite SPA and authenticated API on the same origin |
+| Queue worker | **Render** | Embedded in the web process via `WORKER_MODE=embedded`; one process currently owns HTTP and queue execution |
+| Database | **Firestore** | Multi-database aware via `FIRESTORE_DATABASE_ID`; stores jobs, queue state, evidence, reports and cost buckets |
+| Identity | **Firebase Auth** | ID tokens are verified server-side; the browser and API use the same Firebase project |
+| Research providers | **Gemini + Tavily** | Server-side credentials only |
+| Artifact storage | **Firebase Storage or Backblaze B2** | Selected by `ARTIFACT_STORAGE_PROVIDER`; production requires durable storage |
 
-**Cross-origin by design.** The SPA and the API are separate origins, so the backend must be told
-the frontend origin via `FRONTEND_ORIGIN` (comma-separated allowlist). Empty in development
-reflects localhost origins; **staging and production must set it explicitly**.
+**Same-origin deployment.** The Render service serves both the SPA and API, so the normal production
+path does not require a separate `FRONTEND_ORIGIN` or cross-origin browser requests. Keep the
+allowlist configured only if a separate frontend origin is intentionally introduced.
 
-**Single replica today, multi-replica ready.** `RATE_LIMIT_STORE`, `COST_STORE` and `CACHE_STORE`
-default to `memory`, which is correct for one replica. The store interfaces exist so that scaling
-out means implementing a `Redis*` / `Firestore*` store behind the same interface — **no
-middleware or route changes**. `docker-compose.yml` deliberately omits Redis for the same reason:
-it is not needed yet, and it will be added when replica count justifies it.
+**Single replica today.** The current Render service runs one instance. Production cost accounting
+uses Firestore in the updated code; rate-limit and cache stores remain process-local unless explicitly
+configured otherwise. The embedded worker is simple to operate at this scale, but a process restart
+interrupts in-flight work until queue lease recovery runs.
 
 ---
 
@@ -603,7 +602,7 @@ it is not needed yet, and it will be added when replica count justifies it.
 
 ```mermaid
 flowchart LR
-    PUSH["Push / PR"] --> CI["CI<br/>Node 20 + 22 matrix"]
+    PUSH["Push / PR"] --> CI["CI<br/>Node 22"]
     CI -->|green| D["Deploy<br/>verify gate"]
     CI -->|green| BP["Build & Push<br/>Docker → GHCR"]
     D --> V["verify (Node 22)"]
@@ -616,14 +615,13 @@ flowchart LR
 | Workflow | File | Trigger | Purpose |
 |---|---|---|---|
 | **CI** | `ci.yml` | Every push to any branch, PRs to `main`, manual | Typecheck, full test suite, build, dependency guards |
-| **Build & Push Docker Image** | `build-push.yml` | Push to `main` touching backend paths (`Dockerfile`, `.dockerignore`, `src/**`, `server.ts`, `package.json`, `package-lock.json`) | Build the Railway image, push to GHCR, smoke-test the container on port 3000 |
-| **Deploy** | `deploy.yml` | Push to `main`, manual | `verify` → `staging` → `smoke` → `production` |
+| **Build & Push Docker Image** | `build-push.yml` | Successful CI on `main`, manual | Build a reusable GHCR image and smoke-test `/health`. The current Render service builds directly from the repository Dockerfile and does not consume this GHCR image |
+| **Deploy** | `deploy.yml` | Push to `main`, manual | Verification plus placeholder staging/production steps; it does **not** deploy to Render. Render currently auto-deploys commits to `main` |
 
 ### What the CI matrix proves
 
-CI runs on **Node 20.x and 22.x** with `fail-fast: false`. Suppressing fail-fast is deliberate:
-when one version fails and cancels the other mid-flight, the evidence needed to distinguish a
-version-specific bug from a universal one is destroyed.
+CI currently runs on **Node 22.x**. Node 20 was removed because the current Firebase Admin
+dependency requires Node 22 or newer.
 
 | Step | Guarantee |
 |---|---|
@@ -645,16 +643,14 @@ regress:
 | Single lockfile policy | Keeps only `package-lock.json` — a stray `bun.lock` silently diverges the dependency graph |
 | No stray `console.*` in `src/server` | Server code logs through the structured logger, so production output stays parseable |
 
-### Promotion path
+### Deployment reality
 
-`verify` (Node 22) → `staging` → `smoke` → `production`. Production is reachable **only** via a
-manual `workflow_dispatch` with `promote_to_production` enabled, and it re-asserts production
-isolation before promoting the exact artifact staging already validated.
-
-Each environment asserts its own isolation before deploying: staging must not bind the production
-project, and production must not bind dev or staging. Staging's assertion **warns and stops**
-when the environment secrets have not been provisioned yet, rather than reporting a red build
-for infrastructure that does not exist; the production gate stays strictly fail-closed.
+Render currently auto-deploys the `main` branch directly from the repository using its Dockerfile.
+The GitHub `deploy.yml` workflow still contains placeholder staging and production deployment
+commands; its green verification job is not evidence that a staging or production promotion occurred.
+The GHCR workflow builds and smoke-tests a reusable image, but the live Render service does not
+pull that image. Treat Render's deploy status and runtime smoke tests as the production deployment
+evidence.
 
 ---
 
@@ -671,16 +667,16 @@ for infrastructure that does not exist; the production gate stays strictly fail-
 | `STORAGE_BUCKET` | `""` | staging/prod | Raw retrieval artifacts (raw HTML/PDF + normalized text) |
 | `FIREBASE_AUTH_DOMAIN` | `""` | staging/prod | Firebase auth domain |
 | `PRODUCTION_PROJECT_ID` | `""` | — | When set, staging/development are **forbidden** from binding it |
-| `FRONTEND_ORIGIN` | `""` | staging/prod | Comma-separated CORS allowlist. Empty in dev reflects localhost |
+| `FRONTEND_ORIGIN` | `""` | — | Optional CORS allowlist when the frontend is hosted on a separate origin |
 | `ADMIN_UIDS` | `""` | recommended | Comma-separated Firebase UIDs allowed to touch admin paths. **Empty = nobody** |
 | `LOG_LEVEL` | `debug` (dev) / `info` (prod) | — | `debug` \| `info` \| `warn` \| `error` |
 | `RATE_LIMIT_STORE` | `memory` | — | `memory` \| `firestore` \| `redis` (last two fail closed today) |
-| `COST_STORE` | `memory` | — | Same selector semantics as above |
+| `COST_STORE` | Firestore in production; `memory` otherwise | — | `memory` | `firestore` | `redis`; production spend budgets must survive process restarts |
 | `CACHE_STORE` | `memory` | — | Same selector semantics as above |
 | `APP_URL` | — | — | Public URL of the deployment, used for self-referential links |
-| `PORT` | `3000` | — | Injected by Railway at runtime; the default keeps local `docker run` working |
+| `PORT` | `3000` | — | Injected by Render at runtime; the default keeps local `docker run` working |
 
-**Changing configuration on Railway requires no code change.** `ADMIN_UIDS` is parsed per request,
+**Changing configuration on Render requires no code change.** `ADMIN_UIDS` is parsed per request,
 so editing the variable and redeploying takes effect immediately.
 
 ---
@@ -818,7 +814,7 @@ curl -fsS http://localhost:3000/health
 ```
 
 The image is multi-stage (`node:22-alpine`), runs as a **non-root** user, and uses `dumb-init` so
-that SIGTERM from Railway reaches Node cleanly for graceful worker shutdown.
+that SIGTERM from Render reaches Node cleanly for graceful worker shutdown.
 
 ---
 
