@@ -41,9 +41,17 @@ const DEFAULT_PERSISTENT_BUDGETS: Required<PersistentBudgetConfig> = {
 
 let sharedCostStore: CostStore | null = null;
 
+/** Production spend limits must survive process restarts. Tests and local
+ * development retain the deterministic in-memory default; operators can still
+ * explicitly select a backend with COST_STORE. */
+export function resolveCostStoreKind(env: NodeJS.ProcessEnv = process.env): 'memory' | 'firestore' | 'redis' {
+  const isProduction = (env.APP_ENV || env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  return resolveStoreKind(env.COST_STORE, isProduction ? 'firestore' : 'memory');
+}
+
 function getCostStore(): CostStore {
   if (sharedCostStore) return sharedCostStore;
-  const kind = resolveStoreKind(process.env.COST_STORE, 'memory');
+  const kind = resolveCostStoreKind();
   if (kind === 'redis') throwRedisNotProvisioned('CostGovernor');
   if (kind === 'firestore') {
     sharedCostStore = new FirestoreCostStore();
