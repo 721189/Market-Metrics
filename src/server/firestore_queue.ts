@@ -393,7 +393,10 @@ export class FirestoreQueue {
             });
             return { total: snap.size, queued, running, completed, failed };
         } catch (err) {
-            return { total: 0, queued: 0, running: 0, completed: 0, failed: 0 };
+            logger.error('queue.stats_failed', 'Could not read queue statistics from Firestore', {
+                status: (err as Error)?.message || String(err),
+            });
+            throw err;
         }
     }
 
