@@ -3,13 +3,13 @@ import { FieldValue } from 'firebase-admin/firestore';
 /**
  * Pluggable backing stores for rate limiting, cost accounting and caching.
  * ---------------------------------------------------------------------------
- * Today everything runs on in-memory defaults (single Railway replica). When
- * replicas>1 justifies Redis, add Redis*Store implementations behind these
- * exact interfaces — middleware, governors and caches never change.
+ * Local development and tests use in-memory defaults. Production cost
+ * accounting defaults to Firestore so spend limits survive process restarts;
+ * other stores remain explicitly configurable behind these interfaces.
  *
  * Selection is env-driven (RATE_LIMIT_STORE / COST_STORE / CACHE_STORE):
- *   memory     in-process Map (default; tests + single replica)
- *   firestore  atomic FieldValue.increment buckets (multi-replica, no Redis)
+ *   memory     in-process Map (tests/local; explicit single-process use)
+ *   firestore  atomic Firestore buckets (production cost default; multi-replica)
  *   redis      reserved for later; selecting it now throws a clear error
  *              telling the operator it is not provisioned yet.
  */
@@ -48,7 +48,7 @@ export interface CacheStore {
 
 export type StoreKind = 'memory' | 'firestore' | 'redis';
 
-/** Parse a store selector env var; unknown values fail closed to memory. */
+/** Parse a store selector; unknown values use the caller-supplied fallback. */
 export function resolveStoreKind(raw: string | undefined, fallback: StoreKind = 'memory'): StoreKind {
   const v = (raw || '').trim().toLowerCase();
   if (v === 'memory' || v === 'firestore' || v === 'redis') return v;
