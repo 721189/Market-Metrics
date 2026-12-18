@@ -499,13 +499,18 @@ export function recordVerificationFailure(count = 1): void {
  * `userId` is required for persistence; without it only the in-process
  * histogram is updated (fail-open, never throws).
  */
-export function recordCostPerJob(costUsd: number, labels?: Labels, userId?: string): void {
+export async function recordCostPerJob(costUsd: number, labels?: Labels, userId?: string): Promise<void> {
   metrics.observe(MetricNames.costPerJob, costUsd, labels);
   if (userId && costUsd > 0) {
     const jobId = typeof labels?.job_id === 'string' ? labels.job_id : 'unknown';
-    import('./cost_governor.js')
-      .then((m) => new m.CostGovernor().recordJobCost(userId, jobId, costUsd))
-      .catch(() => undefined);
+    try {
+      const module = await import('./cost_governor.js');
+      await new module.CostGovernor().recordJobCost(userId, jobId, costUsd);
+    } catch {
+      // Cost persistence must not invalidate an already completed report.
+      // CostGovernor records storage failures; this guard covers import/runtime
+      // failures while preserving the existing non-throwing observability path.
+    }
   }
 }
 
