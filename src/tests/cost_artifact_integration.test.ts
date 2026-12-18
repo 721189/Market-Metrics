@@ -5,7 +5,7 @@
  * provider: InMemoryArtifactStorage is used by default.
  */
 
-import { CostGovernor } from '../server/cost_governor.js';
+import { CostGovernor, resolveCostStoreKind } from '../server/cost_governor.js';
 import { InMemoryArtifactStorage, artifactRef, RetrievalArtifact } from '../server/artifacts.js';
 import { logEnvelope } from '../server/rate_limits.js';
 import { RealDocumentFetcher } from '../server/fetcher.js';
@@ -16,6 +16,17 @@ function approxEqual(a: number, b: number, tol = 0.01): boolean {
 
 async function runCostGovernorTests(): Promise<{ passed: boolean; message: string }> {
   console.log('[Cost/Artifact Integration] Running cost governor + artifact persistence tests...');
+
+  // Production budget accounting must be durable across process restarts.
+  if (resolveCostStoreKind({ APP_ENV: 'production' }) !== 'firestore') {
+    return { passed: false, message: 'Production must default to the Firestore cost store' };
+  }
+  if (resolveCostStoreKind({ NODE_ENV: 'test' }) !== 'memory') {
+    return { passed: false, message: 'Tests must retain the in-memory cost store default' };
+  }
+  if (resolveCostStoreKind({ APP_ENV: 'production', COST_STORE: 'memory' }) !== 'memory') {
+    return { passed: false, message: 'An explicit COST_STORE selection must override the production default' };
+  }
 
   // --- Cost governor: cap enforcement ---
   const governor = new CostGovernor({ maxSources: 3, maxDocumentSizeBytes: 1000 });
