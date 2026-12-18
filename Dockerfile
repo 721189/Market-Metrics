@@ -1,9 +1,9 @@
 # =============================================================================
-# Market-Metrics backend — multi-stage production image (Railway target)
+# Market-Metrics backend — multi-stage production image (Render target)
 # =============================================================================
 # Build stage: install all deps, emit the Vite client bundle + esbuild server
 # bundle. Runtime stage: production deps only, non-root user, dumb-init so
-# SIGTERM from Railway reaches node cleanly (graceful worker shutdown).
+# SIGTERM from Render reaches node cleanly (graceful worker shutdown).
 FROM node:22-alpine AS builder
 
 WORKDIR /app
@@ -50,7 +50,7 @@ COPY --from=builder /app/dist ./dist
 USER appuser
 
 ENV NODE_ENV=production
-# Railway injects PORT at runtime; default keeps local `docker run` working.
+# Render injects PORT at runtime; default keeps local `docker run` working.
 ENV PORT=3000
 
 EXPOSE 3000
