@@ -98,8 +98,16 @@ async function runCostGovernorTests(): Promise<{ passed: boolean; message: strin
     keyId: 'test-key-id',
     applicationKey: 'test-application-secret',
     fetchImpl: b2Fetch,
+    now: () => new Date('2026-12-19T00:00:00.000Z'),
   });
   const b2Ref = await b2.putRaw('src-1', 'job-b2', 'https://example.test', 'text/plain', Buffer.from('b2 artifact payload'));
+  const expectedPutAuthorization = 'AWS4-HMAC-SHA256 Credential=test-key-id/20261219/ca-east-006/s3/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=7a5586ab2ca6e1fe3f54ca34117746a977423134ee005693740febf33504ceb7';
+  if (b2Requests[0]?.authorization !== expectedPutAuthorization) {
+    return { passed: false, message: 'Backblaze PUT must match the fixed AWS SigV4 reference signature' };
+  }
+  if (b2Requests[0]?.url !== 'https://s3.ca-east-006.backblazeb2.com/market-metrics-artifacts-721189/artifacts/job-b2/src-1/raw') {
+    return { passed: false, message: 'Backblaze PUT must sign and send the same path-style object URL' };
+  }
   if (b2Ref !== artifactRef('src-1', 'job-b2', 'raw')) {
     return { passed: false, message: 'Backblaze upload should preserve the existing artifact reference format' };
   }
@@ -121,6 +129,11 @@ async function runCostGovernorTests(): Promise<{ passed: boolean; message: strin
   }
   if (!b2Requests.some((request) => request.method === 'GET' && request.url.includes('list-type=2') && request.url.includes('prefix=artifacts%2Fjob-b2%2F'))) {
     return { passed: false, message: 'Backblaze job cleanup must list objects by job prefix before deleting them' };
+  }
+  const listRequest = b2Requests.find((request) => request.method === 'GET' && request.url.includes('list-type=2'));
+  const expectedListAuthorization = 'AWS4-HMAC-SHA256 Credential=test-key-id/20261219/ca-east-006/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=6fdeefb0db1a317356a842e780fb2b791d3086e38d6baf76372277a0f864250a';
+  if (listRequest?.authorization !== expectedListAuthorization) {
+    return { passed: false, message: 'Backblaze ListObjectsV2 must match the fixed AWS SigV4 query-string reference signature' };
   }
 
   // --- RetrievalArtifact shape ---

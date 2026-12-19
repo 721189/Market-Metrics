@@ -237,6 +237,7 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
   private readonly keyId: string;
   private readonly applicationKey: string;
   private readonly fetchImpl: FetchLike;
+  private readonly now: () => Date;
 
   constructor(options: {
     endpoint?: string;
@@ -245,6 +246,8 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     keyId?: string;
     applicationKey?: string;
     fetchImpl?: FetchLike;
+    /** Injectable UTC clock for deterministic SigV4 regression tests. */
+    now?: () => Date;
   } = {}) {
     const endpoint = (options.endpoint || process.env.B2_ENDPOINT || '').trim();
     this.bucket = (options.bucket || process.env.B2_BUCKET_NAME || '').trim();
@@ -252,6 +255,7 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     this.keyId = (options.keyId || process.env.B2_KEY_ID || '').trim();
     this.applicationKey = (options.applicationKey || process.env.B2_APPLICATION_KEY || '').trim();
     this.fetchImpl = options.fetchImpl || fetch;
+    this.now = options.now || (() => new Date());
 
     if (!endpoint || !this.bucket || !this.region || !this.keyId || !this.applicationKey) {
       throw new Error('Backblaze B2 storage requires B2_ENDPOINT, B2_BUCKET_NAME, B2_REGION, B2_KEY_ID and B2_APPLICATION_KEY.');
@@ -260,6 +264,15 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     if (this.endpoint.protocol !== 'https:') throw new Error('Backblaze B2 endpoint must use HTTPS.');
     if (this.endpoint.pathname !== '/' && this.endpoint.pathname !== '') {
       throw new Error('Backblaze B2 endpoint must be an origin without a path.');
+    }
+
+    // SigV4 derives its signing scope from B2_REGION. Catch endpoint/region
+    // mismatches at startup instead of sending requests that B2 will reject
+    // with the opaque SignatureDoesNotMatch response.
+    const endpointRegion = this.endpoint.hostname.match(/^(?:[^.]+\.)?s3\.([a-z0-9-]+)\.backblazeb2\.com$/i)?.[1];
+    if (endpointRegion && endpointRegion.toLowerCase() !== this.region.toLowerCase()) {
+      throw new Error('Backblaze B2 region mismatch: B2_ENDPOINT identifies ' + endpointRegion +
+        ' but B2_REGION is ' + this.region + '. Set B2_REGION to the region embedded in B2_ENDPOINT.');
     }
   }
 
@@ -273,7 +286,7 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     }
 
     const payloadHash = sha256(body || Buffer.alloc(0));
-    const now = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const now = this.now().toISOString().replace(/[:-]|\.\d{3}/g, '');
     const date = now.slice(0, 8);
     const headers: Record<string, string> = {
       'x-amz-content-sha256': payloadHash,

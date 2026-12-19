@@ -13,7 +13,7 @@
 import { canTransition, assertTransition, cancellationRegistry } from '../server/job_state.js';
 import { CitationGraphValidator } from '../server/citation_graph.js';
 import { RealDocumentFetcher, DocumentFetchAbortedError, DocumentFetchTimeoutError, sanitizeFetchFailureReason } from '../server/fetcher.js';
-import { formatPipelineFetchFailure } from '../server/pipeline.js';
+import { formatPipelineFetchFailure, isArtifactPersistencePhase } from '../server/pipeline.js';
 import { loadEnvironmentConfig, findEnvironmentViolations, APPLET_DEV_PROJECT_ID } from '../server/environment.js';
 import { isOwnedByUser } from '../server/db.js';
 import { InMemoryArtifactStorage } from '../server/artifacts.js';
@@ -347,6 +347,13 @@ export async function runPrecisionHardeningTest(): Promise<{ passed: boolean; me
   const unknownDiagnostic = formatPipelineFetchFailure('unexpected failure', 'http_fetch');
   if (!unknownDiagnostic.includes('http_fetch failed [UNKNOWN]') || !unknownDiagnostic.includes('unexpected failure')) {
     return { passed: false, message: 'Pipeline fetch diagnostics must safely handle non-Error failures' };
+  }
+  if (!isArtifactPersistencePhase('artifact_raw_write') ||
+      !isArtifactPersistencePhase('artifact_normalized_write') ||
+      !isArtifactPersistencePhase('artifact_metadata') ||
+      isArtifactPersistencePhase('http_fetch') ||
+      isArtifactPersistencePhase('cost_governor')) {
+    return { passed: false, message: 'Only durable artifact writes/metadata must be classified as infrastructure failures' };
   }
   console.log('✔ Pipeline source failures report their failing phase and safe error detail.');
 

@@ -16,7 +16,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx src/tests/integration.test.ts",
-    "test:load": "tsx src/tests/load.test.ts"
+    "test:load": "tsx src/tests/load.test.ts",
+    "test:b2-storage": "tsx scripts/b2-storage-smoke.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
