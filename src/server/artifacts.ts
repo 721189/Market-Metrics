@@ -237,6 +237,7 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
   private readonly keyId: string;
   private readonly applicationKey: string;
   private readonly fetchImpl: FetchLike;
+  private readonly now: () => Date;
 
   constructor(options: {
     endpoint?: string;
@@ -245,6 +246,8 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     keyId?: string;
     applicationKey?: string;
     fetchImpl?: FetchLike;
+    /** Injectable UTC clock for deterministic SigV4 regression tests. */
+    now?: () => Date;
   } = {}) {
     const endpoint = (options.endpoint || process.env.B2_ENDPOINT || '').trim();
     this.bucket = (options.bucket || process.env.B2_BUCKET_NAME || '').trim();
@@ -252,6 +255,7 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     this.keyId = (options.keyId || process.env.B2_KEY_ID || '').trim();
     this.applicationKey = (options.applicationKey || process.env.B2_APPLICATION_KEY || '').trim();
     this.fetchImpl = options.fetchImpl || fetch;
+    this.now = options.now || (() => new Date());
 
     if (!endpoint || !this.bucket || !this.region || !this.keyId || !this.applicationKey) {
       throw new Error('Backblaze B2 storage requires B2_ENDPOINT, B2_BUCKET_NAME, B2_REGION, B2_KEY_ID and B2_APPLICATION_KEY.');
@@ -282,7 +286,7 @@ export class BackblazeArtifactStorage implements ArtifactStorage {
     }
 
     const payloadHash = sha256(body || Buffer.alloc(0));
-    const now = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const now = this.now().toISOString().replace(/[:-]|\.\d{3}/g, '');
     const date = now.slice(0, 8);
     const headers: Record<string, string> = {
       'x-amz-content-sha256': payloadHash,
