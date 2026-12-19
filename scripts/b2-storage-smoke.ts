@@ -44,16 +44,17 @@ async function runB2StorageSmokeTest(): Promise<void> {
 
     console.log('[B2 smoke] Raw and normalized upload/download passed.');
 
-    await storage.delete(sourceId, jobId);
+    await storage.deleteJob(jobId);
     const rawAfterDelete = await storage.getRaw(rawRef);
     const textAfterDelete = await storage.getNormalizedText(normalizedRef);
-    assert(rawAfterDelete === null, 'Raw object still exists after delete().');
-    assert(textAfterDelete === null, 'Normalized object still exists after delete().');
+    assert(rawAfterDelete === null, 'Raw object still exists after deleteJob().');
+    assert(textAfterDelete === null, 'Normalized object still exists after deleteJob().');
 
-    console.log('[B2 smoke] Per-source deletion passed.');
-
-    await storage.deleteJob(jobId);
     console.log('[B2 smoke] Job-prefix listing/cleanup passed.');
+
+    // Also verify per-source deletion is safe to repeat for already-missing keys.
+    await storage.delete(sourceId, jobId);
+    console.log('[B2 smoke] Per-source idempotent deletion passed.');
     uploadStarted = false;
   } catch (error) {
     if (uploadStarted) {
